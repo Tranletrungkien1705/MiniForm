@@ -115,6 +115,24 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 });
 
+// Import dải phôi hóa đơn thật từ thông báo phát hành của HTC (dedupe theo TemplateNo+Symbol)
+app.MapPost("/api/import/form-templates", async (List<ImportFormTplDto> rows, IFormService svc, AppDbContext db, ITenantContext tc) =>
+{
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    int added = 0, skipped = 0;
+    var orgId = tc.OrgId;
+    foreach (var row in rows)
+    {
+        if (string.IsNullOrWhiteSpace(row.TemplateNo) || string.IsNullOrWhiteSpace(row.Symbol)) { skipped++; continue; }
+        var exists = db.Templates.Any(t => t.OrgId == orgId && t.TemplateNo == row.TemplateNo.Trim() && t.Symbol == row.Symbol.Trim());
+        if (exists) { skipped++; continue; }
+        try { await svc.RegisterAsync(new RegisterTemplateDto(row.TemplateNo.Trim(), row.Symbol.Trim(), row.FromNo, row.ToNo)); added++; }
+        catch { skipped++; }
+    }
+    return Results.Ok(new { added, skipped, total = added + skipped });
+});
+
 app.Run();
 
 record RegisterOrgDto(string Name);
+record ImportFormTplDto(string? TemplateNo, string? Symbol, long FromNo, long ToNo);
