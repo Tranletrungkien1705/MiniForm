@@ -1,5 +1,915 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MiniForm</title><style>:root{color-scheme:light dark}body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 20px;line-height:1.6}code{background:rgba(127,127,127,.15);padding:1px 5px;border-radius:4px}.muted{opacity:.7}</style></head>
-<body><h1>MiniForm</h1><p class="muted">Quản lý phôi/ấn chỉ (Thông báo phát hành + cấp số tuần tự + hủy). Convert module "phôi" 2010.HTC.</p>
-<ul><li><code>POST /api/templates</code> phát hành dải</li><li><code>GET /api/templates</code></li><li><code>POST /api/templates/{id}/allocate</code> cấp số kế tiếp</li><li><code>POST /api/templates/{id}/cancel/{no}</code> hủy số</li><li><code>GET /api/templates/{id}/report</code></li></ul>
-<p class="muted">SSO <code>/api/whoami</code>. Swagger <a href="/swagger">/swagger</a>.</p></body></html>
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%234f46e5'/><text x='16' y='21' text-anchor='middle' fill='white' font-family='sans-serif' font-size='14' font-weight='bold'>MF</text></svg>">
+<title>MiniForm — Biểu mẫu Động & Quản lý Ấn chỉ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --brand: #4f46e5;
+  --brand-hover: #4338ca;
+  --brand-soft: #eef2ff;
+  --brand-border: #c7d2fe;
+  --accent: #6366f1;
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --text: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --border: #e5e7eb;
+  --border-strong: #cbd5e1;
+  --ok: #059669; --ok-bg: #ecfdf5; --ok-border: #a7f3d0;
+  --warn: #d97706; --warn-bg: #fffbeb; --warn-border: #fde68a;
+  --err: #dc2626; --err-bg: #fef2f2; --err-border: #fecaca;
+  --info: #0284c7; --info-bg: #f0f9ff; --info-border: #bae6fd;
+  --radius-sm: 6px; --radius: 10px; --radius-lg: 14px;
+  --shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+  --shadow-lg: 0 20px 44px -12px rgba(15, 23, 42, 0.22);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13.5px; line-height: 1.5; color: var(--text); background: var(--bg); -webkit-font-smoothing: antialiased; }
+.mono { font-family: 'JetBrains Mono', ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.tnum { font-variant-numeric: tabular-nums; }
+code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--brand); background: var(--brand-soft); border: 1px solid var(--brand-border); padding: 1px 6px; border-radius: 5px; }
+h1 { font-size: 20px; font-weight: 800; margin: 0 0 6px; letter-spacing: -0.02em; }
+h2 { font-size: 15.5px; font-weight: 700; margin: 0 0 10px; }
+
+.vc-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; }
+.vc-topbar { height: 56px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px; position: sticky; top: 0; z-index: 40; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14); }
+.vc-brand { display: flex; align-items: center; gap: 10px; color: #fff; flex-shrink: 0; cursor: pointer; }
+.vc-brand-mark { width: 34px; height: 34px; border-radius: 9px; background: rgba(255,255,255,0.16); border: 1px solid rgba(255,255,255,0.28); display: grid; place-items: center; font-weight: 800; font-size: 14px; color: #fff; }
+.vc-brand-name { font-size: 15px; font-weight: 800; line-height: 1.15; }
+.vc-brand-sub { font-size: 10.5px; color: rgba(255,255,255,0.78); font-weight: 500; }
+.vc-top-tabs { display: flex; align-items: stretch; gap: 4px; height: 100%; overflow-x: auto; flex: 1; padding: 0 8px; scrollbar-width: none; }
+.vc-top-tabs::-webkit-scrollbar { display: none; }
+.vc-top-tab { border: none; background: transparent; color: rgba(255,255,255,0.84); padding: 0 14px; font-family: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; position: relative; transition: color .14s, background .14s; }
+.vc-top-tab:hover { color: #fff; background: rgba(255,255,255,0.1); }
+.vc-top-tab.active { color: #fff; font-weight: 700; }
+.vc-top-tab.active::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 3px; background: #fff; border-radius: 3px 3px 0 0; }
+.vc-top-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.vc-top-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff; font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.vc-top-btn:hover { background: rgba(255,255,255,0.22); }
+.vc-kbd { font-family: 'JetBrains Mono', monospace; font-size: 10px; padding: 1px 5px; border-radius: 4px; background: rgba(0,0,0,0.25); color: #fff; }
+
+.vc-body { display: flex; flex: 1; min-height: calc(100vh - 56px); }
+.vc-sidebar { width: 238px; min-width: 238px; background: #fff; border-right: 1px solid var(--border); display: flex; flex-direction: column; position: sticky; top: 56px; height: calc(100vh - 56px); transition: width .18s ease, min-width .18s ease; z-index: 20; }
+.vc-sidebar.collapsed { width: 58px; min-width: 58px; }
+.vc-sidebar-head { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.vc-sidebar-title { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vc-collapse-btn { border: 1px solid var(--border); background: #fff; color: var(--brand); width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+.vc-sidebar-search { padding: 10px 12px 4px; }
+.vc-sidebar-search input { width: 100%; padding: 6.5px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; background: var(--surface-subtle); }
+.vc-subnav { flex: 1; overflow-y: auto; padding: 8px 10px 18px; }
+.vc-sublink { width: 100%; border: none; background: transparent; text-align: left; cursor: pointer; font-family: inherit; display: flex; align-items: center; gap: 9px; padding: 9px 11px; margin: 2px 0; border-radius: 8px; color: #334155; font-size: 13px; font-weight: 500; }
+.vc-sublink:hover { background: var(--brand-soft); color: var(--brand); }
+.vc-sublink.active { background: var(--brand-soft); color: var(--brand); font-weight: 700; box-shadow: inset 3px 0 0 var(--brand); }
+.vc-sub-badge { margin-left: auto; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+.vc-sublink.active .vc-sub-badge { background: #fff; color: var(--brand); border-color: var(--brand-border); }
+.vc-sidebar.collapsed .vc-sublink span,
+.vc-sidebar.collapsed .vc-sidebar-title,
+.vc-sidebar.collapsed .vc-sidebar-search,
+.vc-sidebar.collapsed .vc-sidebar-foot { display: none; }
+.vc-sidebar.collapsed .vc-sublink { justify-content: center; padding: 10px; }
+.vc-sidebar-foot { padding: 10px 12px; border-top: 1px solid #f1f5f9; font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; }
+
+.vc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vc-subbar { background: #fff; border-bottom: 1px solid var(--border); padding: 9px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.breadcrumb { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-muted); }
+.breadcrumb strong { color: var(--text); font-weight: 700; font-size: 14px; }
+.subbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.topbar-pill { display: inline-flex; align-items: center; gap: 6px; background: var(--surface-subtle); border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px; font-size: 12px; }
+.content-body { padding: 20px 24px 40px; max-width: 1520px; width: 100%; margin: 0 auto; }
+
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); padding: 18px 20px; margin-bottom: 18px; }
+.card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9; }
+.card-title { margin: 0; font-size: 15.5px; font-weight: 700; }
+.muted { color: var(--text-muted); font-size: 12.5px; }
+
+.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px 18px; box-shadow: var(--shadow-xs); display: flex; flex-direction: column; gap: 6px; }
+.kpi:hover { box-shadow: var(--shadow-sm); border-color: var(--brand-border); }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.kpi-icon { width: 32px; height: 32px; border-radius: 9px; background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand-border); display: grid; place-items: center; }
+.kpi-val { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.kpi-sub { font-size: 11.5px; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; }
+.delta-up { color: var(--ok); background: var(--ok-bg); padding: 1px 7px; border-radius: 99px; font-weight: 700; font-size: 11px; }
+.delta-warn { color: var(--warn); background: var(--warn-bg); padding: 1px 7px; border-radius: 99px; font-weight: 700; font-size: 11px; }
+.charts-grid { display: grid; grid-template-columns: 1.45fr 1fr; gap: 16px; margin-bottom: 18px; }
+@media (max-width: 1024px) { .charts-grid { grid-template-columns: 1fr; } }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 8px; border: 1px solid transparent; background: var(--brand); color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none; }
+.btn:hover:not(:disabled) { background: var(--brand-hover); }
+.btn:disabled { opacity: 0.52; cursor: not-allowed; }
+.btn.ghost { background: #fff; border-color: var(--border-strong); color: var(--text); }
+.btn.ghost:hover:not(:disabled) { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+.btn.gray { background: #f1f5f9; border-color: var(--border); color: var(--text-secondary); }
+.btn.success { background: var(--ok); color: #fff; }
+.btn.danger { background: var(--err); color: #fff; }
+.btn.sm { padding: 6px 11px; font-size: 12.5px; }
+.btn.xs { padding: 4px 8px; font-size: 11.5px; border-radius: 6px; }
+
+.toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+.toolbar .sp { flex: 1; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px 14px; }
+label { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); display: block; margin-bottom: 4px; }
+input, select, textarea { width: 100%; padding: 7.5px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: #fff; color: var(--text); font-family: inherit; font-size: 13px; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14); }
+input[type="checkbox"] { width: auto; accent-color: var(--brand); cursor: pointer; }
+
+.table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+thead th { position: sticky; top: 0; background: #f8fafc; color: #334155; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+tbody td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; color: var(--text); vertical-align: middle; }
+tbody tr:last-child td { border-bottom: none; }
+tbody tr.clickable { cursor: pointer; transition: background .1s; }
+tbody tr.clickable:hover { background: var(--brand-soft); }
+.right { text-align: right !important; }
+.center { text-align: center !important; }
+
+.badge, .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.badge.success { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+.badge.warning { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+.badge.danger { background: var(--err-bg); color: var(--err); border-color: var(--err-border); }
+.badge.info { background: var(--info-bg); color: var(--info); border-color: var(--info-border); }
+.badge.primary { background: var(--brand-soft); color: var(--brand); border-color: var(--brand-border); }
+.badge.secondary, .pill { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+.flash { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 9px; margin-bottom: 14px; font-size: 13px; font-weight: 500; border: 1px solid transparent; }
+.flash.ok { background: var(--ok-bg); color: #065f46; border-color: var(--ok-border); }
+.flash.err { background: var(--err-bg); color: #991b1b; border-color: var(--err-border); }
+
+.auth-banner { background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%); color: #fff; border-radius: var(--radius-lg); padding: 20px 24px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+
+.detail-drawer-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(2px); display: flex; justify-content: flex-end; z-index: 70; animation: drawerFade .18s ease-out; }
+@keyframes drawerFade { from { opacity: 0; } to { opacity: 1; } }
+.detail-drawer { width: min(580px, 100vw); height: 100dvh; background: #fff; border-left: 1px solid var(--border); box-shadow: -14px 0 42px rgba(15, 23, 42, 0.22); display: flex; flex-direction: column; overflow: hidden; animation: drawerSlide .2s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes drawerSlide { from { transform: translateX(100%); } to { transform: translateX(0); } }
+.detail-drawer-head { padding: 16px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; background: #fff; }
+.detail-code-pill { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 6px; background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand-border); }
+.detail-drawer-title { margin: 4px 0 0; font-size: 17px; font-weight: 800; line-height: 1.3; }
+.detail-drawer-subtitle { margin-top: 2px; font-size: 12.5px; color: var(--text-muted); }
+.detail-drawer-close { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; display: grid; place-items: center; flex-shrink: 0; }
+.detail-drawer-body { flex: 1; overflow-y: auto; padding: 16px 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+.detail-section { border: 1px solid var(--border); border-radius: var(--radius); background: #fff; overflow: hidden; }
+.detail-section-head { padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid #f1f5f9; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--brand); display: flex; align-items: center; justify-content: space-between; }
+.detail-kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: #f1f5f9; }
+.detail-kv { background: #fff; padding: 10px 14px; }
+.detail-kv.full { grid-column: 1 / -1; }
+.detail-kv-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; margin-bottom: 2px; }
+.detail-kv-val { font-size: 13.5px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.detail-drawer-foot { background: #fafbfd; border-top: 1px solid var(--border); padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+.stepper { display: flex; align-items: center; margin: 4px 0; overflow-x: auto; }
+.step-node { display: flex; align-items: center; flex: 1; min-width: 105px; }
+.step-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; flex-shrink: 0; background: #e2e8f0; color: #64748b; }
+.step-node.done .step-dot { background: var(--ok); color: #fff; }
+.step-node.active .step-dot { background: var(--brand); color: #fff; box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.16); }
+.step-label { margin-left: 7px; font-size: 12px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
+.step-node.done .step-label, .step-node.active .step-label { color: var(--text); }
+.step-line { flex: 1; height: 2px; background: #e2e8f0; margin: 0 8px; min-width: 16px; }
+.step-node.done .step-line { background: var(--ok); }
+
+.modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 80; }
+.modal { background: #fff; border-radius: var(--radius-lg); width: min(560px, 100%); max-height: 90vh; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); border: 1px solid var(--border); overflow: hidden; }
+.modal-head { padding: 15px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: #fafbfd; }
+.modal-head h2 { margin: 0; font-size: 16px; }
+.modal-body { padding: 18px 20px; overflow-y: auto; }
+.modal-foot { padding: 13px 20px; border-top: 1px solid var(--border); background: #fafbfd; display: flex; justify-content: flex-end; gap: 8px; }
+.cmd-input { border: none; border-bottom: 1px solid var(--border); border-radius: 0; padding: 14px 18px; font-size: 14.5px; }
+.cmd-input:focus { box-shadow: none; border-bottom-color: var(--brand); }
+.cmd-list { max-height: 360px; overflow-y: auto; padding: 8px; }
+.cmd-item { width: 100%; text-align: left; border: none; background: transparent; padding: 9px 12px; border-radius: 8px; display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-family: inherit; font-size: 13px; color: var(--text); }
+.cmd-item:hover { background: var(--brand-soft); color: var(--brand); }
+
+@media (max-width: 960px) {
+  .vc-topbar { padding: 0 12px; gap: 10px; }
+  .vc-brand-sub { display: none; }
+  .vc-body { flex-direction: column; }
+  .vc-sidebar, .vc-sidebar.collapsed { width: 100%; min-width: 0; height: auto; position: static; }
+  .content-body { padding: 14px; }
+}
+</style>
+</head>
+<body>
+<div class="vc-shell" id="app"></div>
+
+<script>
+(() => {
+  const ICONS = {
+    dashboard: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+    form: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg>',
+    inbox: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></svg>',
+    stamp: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 20h14"/><path d="M5 16h14v4H5z"/><path d="M10 16V8a2 2 0 1 1 4 0v8"/></svg>',
+    globe: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>',
+    search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+    chevLeft: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>',
+    chevRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>'
+  };
+
+  const MODULES = [
+    { id: 'overview', label: 'Tổng quan', icon: 'dashboard', items: [{ id: 'dashboard', label: 'Tổng quan Biểu mẫu', tag: 'KPI', icon: 'dashboard' }] },
+    { id: 'designer', label: 'Thiết kế Biểu mẫu', icon: 'form', items: [
+      { id: 'forms', label: 'Danh sách Biểu mẫu', tag: 'Forms', icon: 'form' },
+      { id: 'builder', label: 'Trình tạo Schema Động', tag: 'Builder', icon: 'form' },
+      { id: 'public', label: 'Nộp Hồ sơ Công khai', tag: 'Public', icon: 'globe' }
+    ]},
+    { id: 'review', label: 'Hồ sơ & Duyệt', icon: 'inbox', items: [
+      { id: 'submissions', label: 'Danh sách Hồ sơ nộp', tag: 'Review', icon: 'inbox' }
+    ]},
+    { id: 'serials', label: 'Phôi & Ấn chỉ', icon: 'stamp', items: [
+      { id: 'templates', label: 'Dải số Phôi & Cấp phát', tag: 'Serials', icon: 'stamp' }
+    ]}
+  ];
+  const ALL_ITEMS = MODULES.flatMap(m => m.items.map(it => ({ ...it, modId: m.id, modLabel: m.label })));
+
+  (function captureUrlToken() {
+    const u = new URL(location.href);
+    const qt = u.searchParams.get('token') || new URLSearchParams(location.hash.replace(/^#/, '')).get('token');
+    if (qt) { localStorage.setItem('miniform_token', qt); u.searchParams.delete('token'); history.replaceState(null, '', u.pathname + u.search); }
+  })();
+
+  const state = {
+    tab: 'dashboard',
+    collapsed: false,
+    navFilter: '',
+    cmdOpen: false,
+    cmdQuery: '',
+    authModal: false,
+    ssoAuthority: 'https://minisso.onrender.com',
+    token: localStorage.getItem('miniform_token') || '',
+    apiKey: localStorage.getItem('miniform_apikey') || 'demo-form',
+    whoami: null,
+    flash: null,
+    drawer: null, // { type: 'form'|'submission'|'template', data: ... }
+    modal: null,  // 'new-template'
+    publicSlug: 'tiep-nhan-nhan-su',
+    publicForm: null,
+    publicReceipt: null,
+    builder: {
+      code: '', title: '', description: '', category: 'Nghiệp vụ',
+      fields: [
+        { name: 'fullName', label: 'Họ và tên', type: 'text', required: true, placeholder: 'Nhập họ tên…' },
+        { name: 'reason', label: 'Nội dung đề nghị', type: 'textarea', required: true, placeholder: 'Mô tả chi tiết…' }
+      ]
+    },
+    data: { dashboard: null, forms: [], submissions: [], templates: [] },
+    filters: { formStatus: '', formQ: '', subFormId: '', subStatus: '', subQ: '' }
+  };
+
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+  function fmtTime(s) { if (!s) return '—'; const d = new Date(s); return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleString('vi-VN'); }
+  function statusBadge(st) {
+    if (st === 'Published' || st === 'Approved' || st === 'Active' || st === 'Used') return `<span class="badge success">${esc(st)}</span>`;
+    if (st === 'Pending' || st === 'Draft') return `<span class="badge warning">${esc(st)}</span>`;
+    if (st === 'Rejected' || st === 'Cancelled' || st === 'Closed') return `<span class="badge danger">${esc(st)}</span>`;
+    return `<span class="badge secondary">${esc(st)}</span>`;
+  }
+  function setFlash(ok, text) {
+    state.flash = { ok, text }; render();
+    setTimeout(() => { if (state.flash?.text === text) { state.flash = null; render(); } }, 4500);
+  }
+
+  async function apiFetch(path, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
+    if (state.apiKey) headers['X-Api-Key'] = state.apiKey;
+    const res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const txt = await res.text();
+    let json = null;
+    try { json = txt ? JSON.parse(txt) : null; } catch { json = { raw: txt }; }
+    if (res.status === 401) { state.whoami = null; throw new Error('Cần đăng nhập SSO để thao tác.'); }
+    if (!res.ok) throw new Error(json?.error || `Lỗi HTTP ${res.status}`);
+    return json;
+  }
+
+  async function loadConfigAndSession() {
+    try {
+      const cfg = await fetch('/api/auth/config').then(r => r.json());
+      if (cfg?.ssoAuthority) state.ssoAuthority = cfg.ssoAuthority;
+    } catch { /* fallback default */ }
+    if (state.token) {
+      try { state.whoami = await apiFetch('/api/whoami'); await loadCurrentTab(); }
+      catch { state.whoami = null; }
+    }
+    if (location.hash.startsWith('#/public/')) {
+      state.publicSlug = location.hash.replace('#/public/', '').trim();
+      state.tab = 'public';
+      await loadPublicForm(state.publicSlug);
+    }
+    render();
+  }
+
+  async function loadPublicForm(slug) {
+    try {
+      state.publicSlug = slug;
+      state.publicForm = await fetch('/api/public/forms/' + encodeURIComponent(slug)).then(async r => {
+        if (!r.ok) throw new Error((await r.json()).error || 'Không tìm thấy biểu mẫu công khai');
+        return r.json();
+      });
+    } catch (e) {
+      state.publicForm = null;
+      setFlash(false, e.message);
+    }
+    render();
+  }
+
+  async function loadCurrentTab() {
+    if (state.tab === 'public') { await loadPublicForm(state.publicSlug); return; }
+    if (!state.token) return;
+    try {
+      const t = state.tab;
+      if (t === 'dashboard') {
+        state.data.dashboard = await apiFetch('/api/forms/dashboard');
+      } else if (t === 'forms') {
+        const qs = new URLSearchParams();
+        if (state.filters.formStatus) qs.set('status', state.filters.formStatus);
+        if (state.filters.formQ) qs.set('q', state.filters.formQ);
+        const r = await apiFetch('/api/forms?' + qs.toString());
+        state.data.forms = r.items || [];
+      } else if (t === 'submissions') {
+        const qs = new URLSearchParams();
+        if (state.filters.subFormId) qs.set('formId', state.filters.subFormId);
+        if (state.filters.subStatus) qs.set('status', state.filters.subStatus);
+        if (state.filters.subQ) qs.set('q', state.filters.subQ);
+        const [subs, forms] = await Promise.all([apiFetch('/api/submissions?' + qs.toString()), apiFetch('/api/forms')]);
+        state.data.submissions = subs.items || [];
+        state.data.forms = forms.items || [];
+      } else if (t === 'templates') {
+        const r = await apiFetch('/api/templates');
+        state.data.templates = r.items || [];
+      }
+    } catch (e) { setFlash(false, e.message); }
+    render();
+  }
+
+  function navigate(tabId) { state.tab = tabId; state.drawer = null; loadCurrentTab(); render(); }
+
+  async function openFormDrawer(id) {
+    try { state.drawer = { type: 'form', data: await apiFetch('/api/forms/' + id) }; render(); }
+    catch (e) { setFlash(false, e.message); }
+  }
+  async function openSubmissionDrawer(id) {
+    try { state.drawer = { type: 'submission', data: await apiFetch('/api/submissions/' + id) }; render(); }
+    catch (e) { setFlash(false, e.message); }
+  }
+  async function openTemplateDrawer(id) {
+    try { state.drawer = { type: 'template', data: await apiFetch('/api/templates/' + id + '/report') }; render(); }
+    catch (e) { setFlash(false, e.message); }
+  }
+
+  function renderBarChart(rows) {
+    if (!rows.length) return '<p class="muted">Chưa có hồ sơ nộp.</p>';
+    const max = Math.max(1, ...rows.map(r => r.count));
+    const w = 520, h = 210, padL = 36, padB = 34, padT = 18, padR = 12;
+    const cw = w - padL - padR, ch = h - padT - padB, step = cw / rows.length, bw = Math.min(38, step * 0.55);
+    const grid = [0, 0.5, 1].map(t => {
+      const y = padT + ch * (1 - t);
+      return `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="${t ? '3 3' : ''}"/>` +
+        `<text x="${padL - 6}" y="${y + 4}" text-anchor="end" font-size="10" fill="#64748b">${Math.round(max * t)}</text>`;
+    }).join('');
+    const bars = rows.map((r, i) => {
+      const bh = (r.count / max) * ch;
+      const x = padL + i * step + (step - bw) / 2;
+      const y = padT + ch - bh;
+      return `<g><title>${esc(r.title)}: ${r.count} hồ sơ</title><rect x="${x}" y="${y}" width="${bw}" height="${Math.max(3, bh)}" rx="5" fill="#4f46e5" opacity="0.9"/>` +
+        `<text x="${x + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f172a">${r.count}</text>` +
+        `<text x="${x + bw / 2}" y="${h - 10}" text-anchor="middle" font-size="10" fill="#475569">${esc(r.formCode)}</text></g>`;
+    }).join('');
+    return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:auto;display:block">${grid}${bars}</svg>`;
+  }
+
+  function renderDonut(d) {
+    const slices = [
+      { label: 'Chờ duyệt', value: d.pendingSubmissions, color: '#d97706' },
+      { label: 'Đã duyệt', value: d.approvedSubmissions, color: '#059669' },
+      { label: 'Từ chối', value: d.rejectedSubmissions, color: '#dc2626' }
+    ];
+    const sum = slices.reduce((a, b) => a + b.value, 0);
+    const total = sum || 1;
+    const r = 56, c = 2 * Math.PI * r;
+    let off = 0;
+    const arcs = slices.map(s => {
+      const frac = s.value / total;
+      const el = `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${s.color}" stroke-width="19" stroke-dasharray="${frac * c} ${c}" stroke-dashoffset="${-off}" transform="rotate(-90 80 80)"/>`;
+      off += frac * c; return el;
+    }).join('');
+    return `<div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap">
+      <svg width="160" height="160" viewBox="0 0 160 160"><circle cx="80" cy="80" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="19"/>${arcs}
+        <text x="80" y="76" text-anchor="middle" font-size="22" font-weight="800" fill="#0f172a">${sum}</text>
+        <text x="80" y="94" text-anchor="middle" font-size="11" fill="#64748b">Hồ sơ</text></svg>
+      <div style="display:flex;flex-direction:column;gap:7px;flex:1;min-width:130px">${slices.map(s => `<div style="display:flex;align-items:center;justify-content:space-between;font-size:12.5px"><span style="display:inline-flex;align-items:center;gap:7px"><span style="width:9px;height:9px;border-radius:3px;background:${s.color}"></span>${s.label}</span><b>${s.value}</b></div>`).join('')}</div></div>`;
+  }
+
+  function renderMainContent() {
+    if (state.tab === 'public') {
+      const pf = state.publicForm;
+      return `
+        <div class="toolbar">
+          <div><h1>Biểu mẫu Công khai (Public Runner)</h1><div class="muted">Người dùng bên ngoài điền và nộp hồ sơ trực tiếp không cần đăng nhập quản trị.</div></div>
+          <div class="sp"></div>
+          <input id="pub-slug-input" style="max-width:220px" value="${esc(state.publicSlug)}" placeholder="Nhập slug biểu mẫu…">
+          <button type="button" class="btn ghost sm" id="btn-load-public">Tải biểu mẫu</button>
+        </div>
+        ${state.publicReceipt ? `<div class="card" style="border-left:5px solid var(--ok)">
+          <h2 style="color:var(--ok);margin:0 0 4px">Đã nộp hồ sơ thành công!</h2>
+          <div>Mã hồ sơ: <b class="mono">${esc(state.publicReceipt.submissionCode)}</b> · Trạng thái: ${statusBadge(state.publicReceipt.status)}</div>
+        </div>` : ''}
+        ${pf ? `<div class="card" style="max-width:760px">
+          <div class="card-header"><div><span class="detail-code-pill">${esc(pf.code)} v${pf.version}</span><h2 style="margin:6px 0 0">${esc(pf.title)}</h2><div class="muted">${esc(pf.description || '')}</div></div></div>
+          <div class="form-grid" style="margin-bottom:14px">
+            <div><label>Họ và tên người nộp *</label><input id="pub-name" placeholder="Nguyễn Văn A"></div>
+            <div><label>Email liên hệ</label><input id="pub-email" type="email" placeholder="email@domain.vn"></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:12px">
+            ${(pf.fields || []).map(f => `<div>
+              <label>${esc(f.label)} ${f.required ? '<span style="color:var(--err)">*</span>' : ''}</label>
+              ${f.type === 'textarea' ? `<textarea data-pub-field="${esc(f.name)}" rows="3" placeholder="${esc(f.placeholder || '')}"></textarea>`
+                : f.type === 'select' ? `<select data-pub-field="${esc(f.name)}"><option value="">— Chọn —</option>${(f.options || []).map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`
+                : f.type === 'checkbox' ? `<label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" data-pub-field="${esc(f.name)}"><span>Xác nhận</span></label>`
+                : `<input type="${esc(f.type || 'text')}" data-pub-field="${esc(f.name)}" placeholder="${esc(f.placeholder || '')}">`}
+            </div>`).join('')}
+          </div>
+          <div style="margin-top:16px;display:flex;justify-content:flex-end"><button type="button" class="btn" id="btn-submit-public">Gửi hồ sơ ngay</button></div>
+        </div>` : '<div class="card"><p class="muted">Nhập slug của biểu mẫu đã Publish (VD: <code>tiep-nhan-nhan-su</code> hoặc <code>de-nghi-tam-ung</code>) để hiển thị.</p></div>'}`;
+    }
+
+    if (!state.token || !state.whoami) {
+      return `
+        <div class="auth-banner">
+          <div>
+            <h2 style="margin:0 0 4px;color:#fff">Xác thực SSO để quản trị MiniForm</h2>
+            <div style="font-size:13px;color:rgba(255,255,255,0.85)">Đăng nhập qua SSO (<code>${esc(state.ssoAuthority)}</code>) để thiết kế Schema biểu mẫu, duyệt hồ sơ và cấp phát phôi ấn chỉ. (Bạn vẫn có thể mở tab <b>Nộp Hồ sơ Công khai</b> mà không cần đăng nhập.)</div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn ghost" data-nav="public">Mở Biểu mẫu Công khai</button>
+            <button type="button" class="btn" style="background:#fff;color:var(--brand)" data-act="open-auth">Đăng nhập SSO</button>
+          </div>
+        </div>`;
+    }
+
+    const t = state.tab;
+    if (t === 'dashboard') {
+      const d = state.data.dashboard;
+      if (!d) return '<div class="card"><p class="muted">Đang tải tổng quan biểu mẫu…</p></div>';
+      return `
+        <div class="toolbar">
+          <div><h1>Tổng quan Biểu mẫu Động & Phôi Ấn chỉ</h1><div class="muted">Theo dõi vòng đời biểu mẫu từ thiết kế, xuất bản công khai, phê duyệt hồ sơ tới quản lý dải số.</div></div>
+          <div class="sp"></div>
+          <button type="button" class="btn ghost sm" data-nav="builder">+ Thiết kế Biểu mẫu</button>
+          <button type="button" class="btn sm" data-nav="submissions">Duyệt Hồ sơ (${d.pendingSubmissions})</button>
+        </div>
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-top"><span class="kpi-label">Biểu mẫu Động</span><span class="kpi-icon">${ICONS.form}</span></div><div class="kpi-val">${d.totalForms}</div><div class="kpi-sub"><span class="delta-up">${d.publishedForms} Published</span><span>${d.draftForms} Nháp</span></div></div>
+          <div class="kpi"><div class="kpi-top"><span class="kpi-label">Hồ sơ chờ duyệt</span><span class="kpi-icon">${ICONS.inbox}</span></div><div class="kpi-val" style="color:var(--warn)">${d.pendingSubmissions}</div><div class="kpi-sub"><span>Tổng ${d.totalSubmissions} hồ sơ</span><span class="delta-warn">Pending</span></div></div>
+          <div class="kpi"><div class="kpi-top"><span class="kpi-label">Đã phê duyệt</span><span class="kpi-icon">${ICONS.form}</span></div><div class="kpi-val" style="color:var(--ok)">${d.approvedSubmissions}</div><div class="kpi-sub"><span>Từ chối: ${d.rejectedSubmissions}</span></div></div>
+          <div class="kpi"><div class="kpi-top"><span class="kpi-label">Dải Phôi Ấn chỉ</span><span class="kpi-icon">${ICONS.stamp}</span></div><div class="kpi-val">${d.templatesCount}</div><div class="kpi-sub"><span>${d.issuedCount} số đã cấp/hủy</span></div></div>
+        </div>
+        <div class="charts-grid">
+          <div class="card"><div class="card-header"><h2 class="card-title">Lượng hồ sơ theo Biểu mẫu</h2></div>${renderBarChart(d.byForm || [])}</div>
+          <div class="card"><div class="card-header"><h2 class="card-title">Trạng thái xử lý Hồ sơ</h2></div>${renderDonut(d)}</div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h2 class="card-title">Hồ sơ nộp gần đây (Nhấp để xem & duyệt)</h2><button type="button" class="btn xs ghost" data-nav="submissions">Xem tất cả →</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Mã hồ sơ</th><th>Biểu mẫu</th><th>Người nộp</th><th>Ngày nộp</th><th>Trạng thái</th></tr></thead>
+            <tbody>${(d.recentSubmissions || []).map(s => `<tr class="clickable" data-sub-row="${s.id}">
+              <td class="mono"><b>${esc(s.submissionCode)}</b></td><td><b>${esc(s.formTitle)}</b> <span class="muted">(${esc(s.formCode)})</span></td>
+              <td>${esc(s.submitterName)}</td><td class="mono">${esc(fmtTime(s.submittedAt))}</td><td>${statusBadge(s.status)}</td>
+            </tr>`).join('')}</tbody></table></div>
+        </div>`;
+    }
+
+    if (t === 'forms') {
+      const rows = state.data.forms || [];
+      return `
+        <div class="toolbar">
+          <div><h1>Danh sách Biểu mẫu Động</h1><div class="muted">Nhấp vào một biểu mẫu để xem cấu trúc trường, phát hành (Publish), mở link công khai hoặc xuất CSV.</div></div>
+          <div class="sp"></div>
+          <select style="max-width:150px" data-filter="formStatus"><option value="">— Trạng thái —</option><option value="Published" ${state.filters.formStatus === 'Published' ? 'selected' : ''}>Published</option><option value="Draft" ${state.filters.formStatus === 'Draft' ? 'selected' : ''}>Draft</option><option value="Archived" ${state.filters.formStatus === 'Archived' ? 'selected' : ''}>Archived</option></select>
+          <input style="max-width:210px" placeholder="Tìm mã / tiêu đề…" value="${esc(state.filters.formQ)}" data-filter="formQ">
+          <button type="button" class="btn" data-nav="builder">+ Tạo Biểu mẫu</button>
+        </div>
+        <div class="card" style="padding:0"><div class="table-wrap"><table>
+          <thead><tr><th>Mã</th><th>Tiêu đề biểu mẫu</th><th>Danh mục</th><th>Slug công khai</th><th class="right">Trường</th><th class="right">Hồ sơ</th><th>Trạng thái</th></tr></thead>
+          <tbody>${rows.map(f => `<tr class="clickable" data-form-row="${f.id}">
+            <td><span class="detail-code-pill">${esc(f.code)}</span></td><td><b>${esc(f.title)}</b></td>
+            <td><span class="badge info">${esc(f.category)}</span></td><td class="mono">${esc(f.publicSlug)}</td>
+            <td class="right tnum">${f.fieldCount}</td><td class="right tnum"><b>${f.submissionsCount}</b> ${f.pendingCount ? `<span class="badge warning">${f.pendingCount} chờ</span>` : ''}</td>
+            <td>${statusBadge(f.status)}</td>
+          </tr>`).join('')}
+          ${rows.length === 0 ? '<tr><td colspan="7" class="muted center" style="padding:24px">Chưa có biểu mẫu.</td></tr>' : ''}
+          </tbody></table></div></div>`;
+    }
+
+    if (t === 'builder') {
+      const b = state.builder;
+      return `
+        <div class="toolbar"><div><h1>Trình tạo Schema Biểu mẫu Động</h1><div class="muted">Định nghĩa trường dữ liệu, lưu nháp và phát hành đường dẫn công khai.</div></div></div>
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Cấu hình biểu mẫu & Trường dữ liệu</h2><button type="button" class="btn xs ghost" id="btn-add-field">+ Thêm trường</button></div>
+            <div class="form-grid" style="margin-bottom:14px">
+              <div><label>Mã biểu mẫu *</label><input id="b-code" value="${esc(b.code)}" placeholder="VD: FORM-LEAVE"></div>
+              <div><label>Tiêu đề *</label><input id="b-title" value="${esc(b.title)}" placeholder="VD: Phiếu đăng ký công tác"></div>
+              <div><label>Danh mục</label><input id="b-cat" value="${esc(b.category)}" placeholder="Nhân sự / Tài chính"></div>
+            </div>
+            <div style="margin-bottom:14px"><label>Mô tả ngắn</label><input id="b-desc" value="${esc(b.description)}" placeholder="Hướng dẫn cho người nộp…"></div>
+            <div style="display:flex;flex-direction:column;gap:8px">
+              ${b.fields.map((f, idx) => `<div style="border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--surface-subtle)">
+                <div class="form-grid">
+                  <div><label>Nhãn hiển thị</label><input data-bf="${idx}|label" value="${esc(f.label)}"></div>
+                  <div><label>Key (name)</label><input data-bf="${idx}|name" value="${esc(f.name)}" class="mono"></div>
+                  <div><label>Kiểu dữ liệu</label><select data-bf="${idx}|type">${['text','number','date','select','textarea','checkbox'].map(tp => `<option value="${tp}" ${f.type === tp ? 'selected' : ''}>${tp}</option>`).join('')}</select></div>
+                </div>
+                ${f.type === 'select' ? `<div style="margin-top:8px"><label>Danh sách lựa chọn (cách nhau dấu phẩy)</label><input data-bf="${idx}|options" value="${esc((f.options || []).join(', '))}" placeholder="Lựa chọn A, Lựa chọn B"></div>` : ''}
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:8px">
+                  <label style="display:inline-flex;align-items:center;gap:6px;margin:0"><input type="checkbox" data-bf-req="${idx}" ${f.required ? 'checked' : ''}> Bắt buộc nhập</label>
+                  <button type="button" class="btn xs danger" data-bf-del="${idx}">Xóa trường</button>
+                </div>
+              </div>`).join('')}
+            </div>
+            <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end">
+              <button type="button" class="btn ghost" id="btn-save-draft">Lưu Bản nháp</button>
+              <button type="button" class="btn" id="btn-save-publish">Lưu & Phát hành ngay</button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Xem trước trực tiếp</h2><span class="badge primary">${b.fields.length} trường</span></div>
+            <h3 style="margin:0 0 6px">${esc(b.title || 'Tiêu đề biểu mẫu')}</h3>
+            <p class="muted" style="margin:0 0 14px">${esc(b.description || 'Mô tả sẽ hiển thị ở đây')}</p>
+            <div style="display:flex;flex-direction:column;gap:10px">
+              ${b.fields.map(f => `<div><label>${esc(f.label || 'Trường')} ${f.required ? '<span style="color:var(--err)">*</span>' : ''}</label><input disabled placeholder="${esc(f.type)}"></div>`).join('')}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    if (t === 'submissions') {
+      const rows = state.data.submissions || [];
+      return `
+        <div class="toolbar">
+          <div><h1>Hồ sơ đã nộp & Phê duyệt</h1><div class="muted">Nhấp vào từng hồ sơ để xem đầy đủ dữ liệu câu trả lời và Phê duyệt / Từ chối.</div></div>
+          <div class="sp"></div>
+          <select style="max-width:190px" data-filter="subFormId"><option value="">— Tất cả biểu mẫu —</option>${(state.data.forms || []).map(f => `<option value="${f.id}" ${String(state.filters.subFormId) === String(f.id) ? 'selected' : ''}>${esc(f.code)} — ${esc(f.title)}</option>`).join('')}</select>
+          <select style="max-width:140px" data-filter="subStatus"><option value="">— Trạng thái —</option>${['Pending','Approved','Rejected'].map(s => `<option value="${s}" ${state.filters.subStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+          <input style="max-width:200px" placeholder="Tìm mã / người nộp…" value="${esc(state.filters.subQ)}" data-filter="subQ">
+          <button type="button" class="btn ghost sm" id="btn-sub-filter">Lọc</button>
+        </div>
+        <div class="card" style="padding:0"><div class="table-wrap"><table>
+          <thead><tr><th>Mã hồ sơ</th><th>Biểu mẫu</th><th>Người nộp</th><th>Email</th><th>Thời gian nộp</th><th>Trạng thái</th><th></th></tr></thead>
+          <tbody>${rows.map(s => `<tr class="clickable" data-sub-row="${s.id}">
+            <td class="mono"><b>${esc(s.submissionCode)}</b></td><td><b>${esc(s.formTitle)}</b></td>
+            <td>${esc(s.submitterName)}</td><td class="mono">${esc(s.submitterEmail || '—')}</td>
+            <td class="mono">${esc(fmtTime(s.submittedAt))}</td><td>${statusBadge(s.status)}</td>
+            <td class="right"><span class="muted">Chi tiết →</span></td>
+          </tr>`).join('')}
+          ${rows.length === 0 ? '<tr><td colspan="7" class="muted center" style="padding:24px">Chưa có hồ sơ phù hợp.</td></tr>' : ''}
+          </tbody></table></div></div>`;
+    }
+
+    if (t === 'templates') {
+      const rows = state.data.templates || [];
+      return `
+        <div class="toolbar">
+          <div><h1>Quản lý Phôi & Ấn chỉ (Dải số tuần tự)</h1><div class="muted">Nhấp vào một dải phôi để cấp số tuần tự, xem báo cáo phát hành hoặc hủy số sai hỏng.</div></div>
+          <div class="sp"></div>
+          <button type="button" class="btn" data-modal="new-template">+ Phát hành Dải phôi</button>
+        </div>
+        <div class="card" style="padding:0"><div class="table-wrap"><table>
+          <thead><tr><th>Mẫu số</th><th>Ký hiệu</th><th class="right">Từ số</th><th class="right">Đến số</th><th class="right">Số kế tiếp</th><th class="right">Đã dùng</th><th class="right">Đã hủy</th><th class="right">Còn lại</th><th>Trạng thái</th></tr></thead>
+          <tbody>${rows.map(r => `<tr class="clickable" data-tpl-row="${r.id}">
+            <td class="mono"><b>${esc(r.templateNo)}</b></td><td><span class="detail-code-pill">${esc(r.symbol)}</span></td>
+            <td class="right tnum">${r.fromNo}</td><td class="right tnum">${r.toNo}</td><td class="right tnum mono">${r.nextNo}</td>
+            <td class="right tnum">${r.used}</td><td class="right tnum">${r.cancelled}</td><td class="right tnum"><b>${r.remaining}</b></td>
+            <td>${statusBadge(r.status)}</td>
+          </tr>`).join('')}</tbody></table></div></div>`;
+    }
+    return '';
+  }
+
+  function renderDrawer() {
+    const dr = state.drawer;
+    if (!dr) return '';
+    let head = '', body = '', foot = '';
+
+    if (dr.type === 'form') {
+      const f = dr.data;
+      head = `<div><span class="detail-code-pill">${esc(f.code)} v${f.version}</span><h2 class="detail-drawer-title">${esc(f.title)}</h2><div class="detail-drawer-subtitle">Danh mục: ${esc(f.category)} · Slug: <span class="mono">${esc(f.publicSlug)}</span></div></div>`;
+      body = `
+        <div class="detail-section"><div class="detail-section-head"><span>Thông tin phát hành</span>${statusBadge(f.status)}</div>
+          <div class="detail-kv-grid">
+            <div class="detail-kv"><div class="detail-kv-label">Người tạo</div><div class="detail-kv-val mono">${esc(f.createdBy)}</div></div>
+            <div class="detail-kv"><div class="detail-kv-label">Ngày phát hành</div><div class="detail-kv-val">${esc(fmtTime(f.publishedAt))}</div></div>
+            <div class="detail-kv full"><div class="detail-kv-label">Mô tả</div><div class="detail-kv-val">${esc(f.description || '—')}</div></div>
+          </div>
+        </div>
+        <div class="detail-section"><div class="detail-section-head"><span>Cấu trúc Schema (${(f.fields || []).length} trường)</span></div>
+          <div class="table-wrap" style="border:none"><table><tbody>
+            ${(f.fields || []).map(x => `<tr><td><b>${esc(x.label)}</b><div class="muted mono">${esc(x.name)}</div></td><td><span class="badge info">${esc(x.type)}</span></td><td class="right">${x.required ? '<span class="badge warning">Bắt buộc</span>' : '<span class="muted">Tùy chọn</span>'}</td></tr>`).join('')}
+          </tbody></table></div>
+        </div>`;
+      foot = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${f.status !== 'Published' ? `<button type="button" class="btn success sm" id="dr-publish-form" data-id="${f.id}">Phát hành (Publish)</button>` : `<button type="button" class="btn ghost sm" id="dr-open-public" data-slug="${esc(f.publicSlug)}">Mở Form Công khai ↗</button>`}
+          <button type="button" class="btn ghost sm" id="dr-export-csv" data-id="${f.id}" data-code="${esc(f.code)}">Xuất CSV</button>
+        </div>
+        <button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
+    } else if (dr.type === 'submission') {
+      const s = dr.data;
+      const stepIdx = s.status === 'Pending' ? 1 : 2;
+      head = `<div><span class="detail-code-pill">${esc(s.submissionCode)}</span><h2 class="detail-drawer-title">${esc(s.formTitle)}</h2><div class="detail-drawer-subtitle">Người nộp: ${esc(s.submitterName)} (${esc(s.submitterEmail || '—')})</div></div>`;
+      body = `
+        <div class="detail-section" style="padding:12px 14px">
+          <div class="stepper">
+            <div class="step-node done"><div class="step-dot">✓</div><span class="step-label">Đã nộp</span><div class="step-line"></div></div>
+            <div class="step-node ${stepIdx >= 2 ? 'done' : 'active'}"><div class="step-dot">${stepIdx >= 2 ? '✓' : '2'}</div><span class="step-label">Chờ thẩm định</span><div class="step-line"></div></div>
+            <div class="step-node ${stepIdx >= 2 ? 'active' : ''}"><div class="step-dot">3</div><span class="step-label">${s.status === 'Rejected' ? 'Từ chối' : 'Phê duyệt'}</span></div>
+          </div>
+        </div>
+        <div class="detail-section"><div class="detail-section-head"><span>Nội dung hồ sơ</span>${statusBadge(s.status)}</div>
+          <div class="detail-kv-grid">
+            ${(s.fields || []).map(f => {
+              const val = s.data?.[f.name];
+              return `<div class="detail-kv full"><div class="detail-kv-label">${esc(f.label)}</div><div class="detail-kv-val">${esc(val === true ? 'Có' : val === false ? 'Không' : (val ?? '—'))}</div></div>`;
+            }).join('')}
+          </div>
+        </div>
+        ${s.status === 'Pending' ? `<div class="detail-section" style="padding:12px 14px"><label>Ghi chú phê duyệt / lý do từ chối</label><input id="dr-review-note" placeholder="Nhập ghi chú xử lý hồ sơ…"></div>`
+          : `<div class="detail-section"><div class="detail-section-head">Kết quả xử lý</div><div class="detail-kv-grid"><div class="detail-kv"><div class="detail-kv-label">Người duyệt</div><div class="detail-kv-val mono">${esc(s.reviewer || '—')}</div></div><div class="detail-kv"><div class="detail-kv-label">Thời gian</div><div class="detail-kv-val">${esc(fmtTime(s.reviewedAt))}</div></div><div class="detail-kv full"><div class="detail-kv-label">Ghi chú</div><div class="detail-kv-val">${esc(s.reviewNote || '—')}</div></div></div></div>`}`;
+      foot = s.status === 'Pending'
+        ? `<div style="display:flex;gap:8px"><button type="button" class="btn danger sm" id="dr-reject-sub" data-id="${s.id}">Từ chối</button><button type="button" class="btn success sm" id="dr-approve-sub" data-id="${s.id}">Phê duyệt hồ sơ</button></div><button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`
+        : `<button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
+    } else if (dr.type === 'template') {
+      const r = dr.data;
+      head = `<div><span class="detail-code-pill">${esc(r.symbol)}</span><h2 class="detail-drawer-title">Mẫu số ${esc(r.templateNo)}</h2><div class="detail-drawer-subtitle">Dải ${r.fromNo} → ${r.toNo} · Còn lại ${r.remaining}/${r.total} số</div></div>`;
+      body = `
+        <div class="detail-section"><div class="detail-section-head">Cấp số phôi kế tiếp (Tuần tự)</div>
+          <div style="padding:12px 14px;display:flex;gap:8px">
+            <input id="dr-alloc-ref" placeholder="Số chứng từ / hóa đơn tham chiếu (VD: HD-2026-099)">
+            <button type="button" class="btn sm" id="dr-alloc-btn" data-id="${r.id}" ${r.status === 'Active' ? '' : 'disabled'}>Cấp số #${r.nextNo}</button>
+          </div>
+        </div>
+        <div class="detail-section"><div class="detail-section-head"><span>Lịch sử số đã cấp / hủy gần nhất (${(r.recent || []).length})</span></div>
+          <div class="table-wrap" style="border:none;max-height:290px"><table><thead><tr><th>Serial</th><th>Chứng từ</th><th>Trạng thái</th><th class="right"></th></tr></thead>
+            <tbody>${(r.recent || []).map(x => `<tr>
+              <td class="mono"><b>${esc(x.serial)}</b></td><td>${esc(x.refNo || '—')}${x.cancelReason ? `<div class="muted">${esc(x.cancelReason)}</div>` : ''}</td>
+              <td>${statusBadge(x.status)}</td>
+              <td class="right">${x.status === 'Used' ? `<button type="button" class="btn xs danger" data-cancel-serial="${r.id}|${x.no}">Hủy số</button>` : ''}</td>
+            </tr>`).join('')}
+            ${!(r.recent || []).length ? '<tr><td colspan="4" class="muted center" style="padding:14px">Chưa cấp số nào.</td></tr>' : ''}
+            </tbody></table></div>
+        </div>`;
+      foot = `<button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
+    }
+
+    return `<div class="detail-drawer-backdrop" id="drawer-bg"><div class="detail-drawer" role="dialog" aria-modal="true">
+      <div class="detail-drawer-head"><div>${head}</div><button type="button" class="detail-drawer-close" data-close-drawer>✕</button></div>
+      <div class="detail-drawer-body">${body}</div>
+      <div class="detail-drawer-foot">${foot}</div>
+    </div></div>`;
+  }
+
+  function renderModal() {
+    if (state.cmdOpen) {
+      const q = state.cmdQuery.trim().toLowerCase();
+      const hits = ALL_ITEMS.filter(it => !q || `${it.label} ${it.modLabel} ${it.tag}`.toLowerCase().includes(q));
+      return `<div class="modal-bg" id="cmd-bg"><div class="modal"><input class="cmd-input" id="cmd-input" autofocus value="${esc(state.cmdQuery)}" placeholder="Tìm nhanh biểu mẫu, trình thiết kế, hồ sơ, dải phôi… (Esc)"><div class="cmd-list">${hits.map(it => `<button class="cmd-item" data-cmd-nav="${it.id}"><span><b>${esc(it.label)}</b> <span class="muted">(${esc(it.modLabel)})</span></span><span class="pill">${esc(it.tag)}</span></button>`).join('')}</div></div></div>`;
+    }
+    if (state.authModal) {
+      return `<div class="modal-bg" id="modal-bg"><div class="modal">
+        <div class="modal-head"><h2>Đăng nhập SSO MiniForm</h2><button type="button" class="btn xs gray" data-close-modal>Đóng</button></div>
+        <div class="modal-body">
+          <div class="form-grid"><div><label>Email SSO</label><input id="sso-email" value="admin@minisso.dev"></div><div><label>Mật khẩu</label><input id="sso-pass" type="password" value="Admin@123"></div></div>
+          <button type="button" class="btn sm" id="btn-sso-login" style="margin-top:10px">Đăng nhập & Lấy JWT</button>
+          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+          <label>Hoặc dán Bearer Token</label><textarea id="sso-raw-token" rows="3" class="mono">${esc(state.token)}</textarea>
+          <div style="margin-top:8px;display:flex;justify-content:flex-end;gap:8px">${state.token ? '<button type="button" class="btn danger sm" id="btn-sso-logout">Đăng xuất</button>' : ''}<button type="button" class="btn ghost sm" id="btn-save-token">Áp dụng Token</button></div>
+        </div></div></div>`;
+    }
+    if (state.modal === 'new-template') {
+      return `<div class="modal-bg" id="modal-bg"><div class="modal">
+        <div class="modal-head"><h2>Phát hành Dải phôi mới</h2><button type="button" class="btn xs gray" data-close-modal>Đóng</button></div>
+        <div class="modal-body"><div class="form-grid">
+          <div><label>Mẫu số *</label><input id="t-no" placeholder="01GTKT0/002"></div>
+          <div><label>Ký hiệu *</label><input id="t-sym" placeholder="C26TBB"></div>
+          <div><label>Từ số *</label><input id="t-from" type="number" value="1"></div>
+          <div><label>Đến số *</label><input id="t-to" type="number" value="500"></div>
+        </div></div>
+        <div class="modal-foot"><button type="button" class="btn gray sm" data-close-modal>Hủy</button><button type="button" class="btn sm" id="btn-save-tpl">Phát hành</button></div>
+      </div></div>`;
+    }
+    return '';
+  }
+
+  function render() {
+    const activeMod = MODULES.find(m => m.items.some(it => it.id === state.tab)) || MODULES[0];
+    const activeItem = ALL_ITEMS.find(it => it.id === state.tab) || MODULES[0].items[0];
+    const q = state.navFilter.trim().toLowerCase();
+    const subItems = activeMod.items.filter(it => !q || `${it.label} ${it.tag}`.toLowerCase().includes(q));
+
+    document.getElementById('app').innerHTML = `
+      <header class="vc-topbar">
+        <div class="vc-brand" data-nav="dashboard"><div class="vc-brand-mark">MF</div><div><div class="vc-brand-name">MiniForm</div><div class="vc-brand-sub">Dynamic Forms & Serials</div></div></div>
+        <nav class="vc-top-tabs" aria-label="Phân hệ chính">
+          ${MODULES.map(m => `<button type="button" class="vc-top-tab ${m.id === activeMod.id ? 'active' : ''}" data-mod="${m.id}">${ICONS[m.icon]}<span>${esc(m.label)}</span></button>`).join('')}
+        </nav>
+        <div class="vc-top-right">
+          <button type="button" class="vc-top-btn" id="btn-cmd">${ICONS.search}<span>Tìm nhanh</span><span class="vc-kbd">Ctrl+K</span></button>
+          <a href="https://minisso.onrender.com/portal" target="_blank" rel="noreferrer" class="vc-top-btn"><span>Portal</span>${ICONS.external}</a>
+        </div>
+      </header>
+      <div class="vc-body">
+        <aside class="vc-sidebar ${state.collapsed ? 'collapsed' : ''}">
+          <div class="vc-sidebar-head"><span class="vc-sidebar-title">${esc(activeMod.label)}</span><button type="button" class="vc-collapse-btn" id="btn-collapse">${state.collapsed ? ICONS.chevRight : ICONS.chevLeft}</button></div>
+          <div class="vc-sidebar-search"><input id="nav-filter" value="${esc(state.navFilter)}" placeholder="Lọc trong ${esc(activeMod.label)}…"></div>
+          <nav class="vc-subnav">${subItems.map(it => `<button type="button" class="vc-sublink ${it.id === state.tab ? 'active' : ''}" data-nav="${it.id}">${ICONS[it.icon]}<span>${esc(it.label)}</span><span class="vc-sub-badge">${esc(it.tag)}</span></button>`).join('')}</nav>
+          <div class="vc-sidebar-foot"><span>MiniForm v2.0</span><span class="mono" style="font-size:10.5px;color:var(--brand)">Forms + Serial</span></div>
+        </aside>
+        <div class="vc-main">
+          <div class="vc-subbar">
+            <div class="breadcrumb"><span>MiniForm</span><span>›</span><span>${esc(activeMod.label)}</span><span>›</span><strong>${esc(activeItem.label)}</strong></div>
+            <div class="subbar-right">
+              <div class="topbar-pill"><span class="muted">ApiKey:</span><b class="mono">${esc(state.apiKey)}</b></div>
+              <button type="button" class="btn xs ${state.whoami ? 'ghost' : ''}" data-act="open-auth">${state.whoami ? `SSO: ${esc(state.whoami.email || state.whoami.name)}` : 'Đăng nhập SSO'}</button>
+              <a href="/swagger" target="_blank" rel="noreferrer" class="btn xs ghost">Swagger</a>
+            </div>
+          </div>
+          <main class="content-body">
+            ${state.flash ? `<div class="flash ${state.flash.ok ? 'ok' : 'err'}"><span>${esc(state.flash.text)}</span><button type="button" class="btn xs gray" id="btn-close-flash">×</button></div>` : ''}
+            ${renderMainContent()}
+          </main>
+        </div>
+      </div>
+      ${renderDrawer()}
+      ${renderModal()}`;
+
+    bindEvents();
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-nav]').forEach(el => el.onclick = () => navigate(el.dataset.nav));
+    document.querySelectorAll('[data-mod]').forEach(el => el.onclick = () => {
+      const m = MODULES.find(x => x.id === el.dataset.mod);
+      if (m && !m.items.some(i => i.id === state.tab)) navigate(m.items[0].id);
+    });
+    document.querySelectorAll('[data-act="open-auth"]').forEach(el => el.onclick = () => { state.authModal = true; render(); });
+    document.querySelectorAll('[data-modal]').forEach(el => el.onclick = () => { state.modal = el.dataset.modal; render(); });
+    document.querySelectorAll('[data-close-modal]').forEach(el => el.onclick = () => { state.modal = null; state.authModal = false; render(); });
+    document.querySelectorAll('[data-close-drawer]').forEach(el => el.onclick = () => { state.drawer = null; render(); });
+    const dbg = document.getElementById('drawer-bg'); if (dbg) dbg.onclick = e => { if (e.target === dbg) { state.drawer = null; render(); } };
+    const mbg = document.getElementById('modal-bg'); if (mbg) mbg.onclick = e => { if (e.target === mbg) { state.modal = null; state.authModal = false; render(); } };
+    const cbg = document.getElementById('cmd-bg'); if (cbg) cbg.onclick = e => { if (e.target === cbg) { state.cmdOpen = false; render(); } };
+    const collapse = document.getElementById('btn-collapse'); if (collapse) collapse.onclick = () => { state.collapsed = !state.collapsed; render(); };
+    const cmdBtn = document.getElementById('btn-cmd'); if (cmdBtn) cmdBtn.onclick = () => { state.cmdOpen = true; state.cmdQuery = ''; render(); };
+    const cf = document.getElementById('btn-close-flash'); if (cf) cf.onclick = () => { state.flash = null; render(); };
+    const ci = document.getElementById('cmd-input'); if (ci) ci.oninput = e => { state.cmdQuery = e.target.value; render(); document.getElementById('cmd-input')?.focus(); };
+    document.querySelectorAll('[data-cmd-nav]').forEach(el => el.onclick = () => { state.cmdOpen = false; navigate(el.dataset.cmdNav); });
+
+    document.querySelectorAll('[data-filter]').forEach(el => {
+      const k = el.dataset.filter;
+      el.onchange = e => { state.filters[k] = e.target.value; loadCurrentTab(); };
+      if (el.tagName === 'INPUT') el.oninput = e => { state.filters[k] = e.target.value; };
+    });
+    const subFilter = document.getElementById('btn-sub-filter'); if (subFilter) subFilter.onclick = () => loadCurrentTab();
+
+    document.querySelectorAll('[data-form-row]').forEach(el => el.onclick = () => openFormDrawer(el.dataset.formRow));
+    document.querySelectorAll('[data-sub-row]').forEach(el => el.onclick = () => openSubmissionDrawer(el.dataset.subRow));
+    document.querySelectorAll('[data-tpl-row]').forEach(el => el.onclick = () => openTemplateDrawer(el.dataset.tplRow));
+
+    // Drawer actions
+    const pubBtn = document.getElementById('dr-publish-form');
+    if (pubBtn) pubBtn.onclick = async () => {
+      try { await apiFetch(`/api/forms/${pubBtn.dataset.id}/publish`, { method: 'POST' }); setFlash(true, 'Đã phát hành biểu mẫu công khai.'); await openFormDrawer(pubBtn.dataset.id); loadCurrentTab(); }
+      catch (e) { setFlash(false, e.message); }
+    };
+    const openPub = document.getElementById('dr-open-public');
+    if (openPub) openPub.onclick = () => { state.drawer = null; state.publicSlug = openPub.dataset.slug; navigate('public'); };
+    const expCsv = document.getElementById('dr-export-csv');
+    if (expCsv) expCsv.onclick = async () => {
+      try {
+        const res = await fetch(`/api/forms/${expCsv.dataset.id}/export-csv`, { headers: { 'Authorization': 'Bearer ' + state.token, 'X-Api-Key': state.apiKey } });
+        if (!res.ok) throw new Error('Không xuất được CSV');
+        const blob = await res.blob();
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${expCsv.dataset.code.toLowerCase()}-submissions.csv`; a.click();
+      } catch (e) { setFlash(false, e.message); }
+    };
+
+    const appSub = document.getElementById('dr-approve-sub');
+    const rejSub = document.getElementById('dr-reject-sub');
+    const doReview = async (id, approve) => {
+      const note = document.getElementById('dr-review-note')?.value || '';
+      try { await apiFetch(`/api/submissions/${id}/review`, { method: 'POST', body: { approve, note } }); setFlash(true, approve ? 'Đã phê duyệt hồ sơ.' : 'Đã từ chối hồ sơ.'); await openSubmissionDrawer(id); loadCurrentTab(); }
+      catch (e) { setFlash(false, e.message); }
+    };
+    if (appSub) appSub.onclick = () => doReview(appSub.dataset.id, true);
+    if (rejSub) rejSub.onclick = () => doReview(rejSub.dataset.id, false);
+
+    const allocBtn = document.getElementById('dr-alloc-btn');
+    if (allocBtn) allocBtn.onclick = async () => {
+      const refNo = document.getElementById('dr-alloc-ref').value.trim();
+      try { const r = await apiFetch(`/api/templates/${allocBtn.dataset.id}/allocate`, { method: 'POST', body: { refNo } }); setFlash(true, 'Đã cấp số phôi: ' + r.serial); await openTemplateDrawer(allocBtn.dataset.id); loadCurrentTab(); }
+      catch (e) { setFlash(false, e.message); }
+    };
+    document.querySelectorAll('[data-cancel-serial]').forEach(el => el.onclick = async () => {
+      const [tid, no] = el.dataset.cancelSerial.split('|');
+      try { await apiFetch(`/api/templates/${tid}/cancel/${no}`, { method: 'POST', body: { reason: 'Hủy từ giao diện quản trị' } }); setFlash(true, 'Đã hủy số phôi #' + no); await openTemplateDrawer(tid); loadCurrentTab(); }
+      catch (e) { setFlash(false, e.message); }
+    });
+
+    // Schema Builder
+    const syncBuilderMeta = () => {
+      const c = document.getElementById('b-code'), ti = document.getElementById('b-title'), ca = document.getElementById('b-cat'), de = document.getElementById('b-desc');
+      if (c) state.builder.code = c.value; if (ti) state.builder.title = ti.value; if (ca) state.builder.category = ca.value; if (de) state.builder.description = de.value;
+    };
+    document.querySelectorAll('[data-bf]').forEach(el => el.oninput = e => {
+      const [idx, k] = el.dataset.bf.split('|');
+      state.builder.fields[Number(idx)][k] = k === 'options' ? e.target.value.split(',').map(s => s.trim()).filter(Boolean) : e.target.value;
+    });
+    document.querySelectorAll('[data-bf-req]').forEach(el => el.onchange = e => { state.builder.fields[Number(el.dataset.bfReq)].required = e.target.checked; });
+    document.querySelectorAll('[data-bf-del]').forEach(el => el.onclick = () => { syncBuilderMeta(); state.builder.fields.splice(Number(el.dataset.bfDel), 1); render(); });
+    const addFld = document.getElementById('btn-add-field');
+    if (addFld) addFld.onclick = () => { syncBuilderMeta(); state.builder.fields.push({ name: 'field' + (state.builder.fields.length + 1), label: 'Trường mới', type: 'text', required: false }); render(); };
+
+    const saveBuilder = async (publish) => {
+      syncBuilderMeta();
+      try {
+        const res = await apiFetch('/api/forms', { method: 'POST', body: { code: state.builder.code, title: state.builder.title, description: state.builder.description, category: state.builder.category, fields: state.builder.fields } });
+        if (publish) await apiFetch(`/api/forms/${res.id}/publish`, { method: 'POST' });
+        setFlash(true, publish ? `Đã tạo & phát hành biểu mẫu ${res.code}!` : `Đã lưu nháp ${res.code}!`);
+        state.publicSlug = res.publicSlug;
+        navigate('forms');
+      } catch (e) { setFlash(false, e.message); }
+    };
+    const btnDraft = document.getElementById('btn-save-draft'); if (btnDraft) btnDraft.onclick = () => saveBuilder(false);
+    const btnPub = document.getElementById('btn-save-publish'); if (btnPub) btnPub.onclick = () => saveBuilder(true);
+
+    // Public form runner
+    const btnLoadPub = document.getElementById('btn-load-public');
+    if (btnLoadPub) btnLoadPub.onclick = () => { state.publicReceipt = null; loadPublicForm(document.getElementById('pub-slug-input').value.trim()); };
+    const btnSubPub = document.getElementById('btn-submit-public');
+    if (btnSubPub) btnSubPub.onclick = async () => {
+      const submitterName = document.getElementById('pub-name').value.trim();
+      const submitterEmail = document.getElementById('pub-email').value.trim();
+      const data = {};
+      document.querySelectorAll('[data-pub-field]').forEach(el => {
+        const k = el.dataset.pubField;
+        data[k] = el.type === 'checkbox' ? el.checked : (el.type === 'number' && el.value !== '' ? Number(el.value) : el.value);
+      });
+      try {
+        const res = await fetch('/api/public/forms/' + encodeURIComponent(state.publicSlug) + '/submit', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ submitterName, submitterEmail, data })
+        });
+        const j = await res.json();
+        if (!res.ok) throw new Error(j.error || 'Nộp hồ sơ thất bại');
+        state.publicReceipt = j;
+        setFlash(true, 'Đã tiếp nhận hồ sơ ' + j.submissionCode);
+      } catch (e) { setFlash(false, e.message); }
+    };
+
+    const saveTpl = document.getElementById('btn-save-tpl');
+    if (saveTpl) saveTpl.onclick = async () => {
+      try {
+        await apiFetch('/api/templates', { method: 'POST', body: { templateNo: document.getElementById('t-no').value, symbol: document.getElementById('t-sym').value, fromNo: Number(document.getElementById('t-from').value), toNo: Number(document.getElementById('t-to').value) } });
+        state.modal = null; setFlash(true, 'Đã phát hành dải phôi mới.'); await loadCurrentTab();
+      } catch (e) { setFlash(false, e.message); }
+    };
+
+    const ssoLogin = document.getElementById('btn-sso-login');
+    if (ssoLogin) ssoLogin.onclick = async () => {
+      const username = document.getElementById('sso-email').value.trim(), password = document.getElementById('sso-pass').value;
+      try {
+        const body = new URLSearchParams({ grant_type: 'password', client_id: 'fleet-service', client_secret: 'service-secret-demo', username, password, scope: 'openid profile email roles' });
+        const r = await fetch(`${state.ssoAuthority.replace(/\/+$/, '')}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
+        const j = await r.json();
+        if (!r.ok || !j.access_token) throw new Error(j.error || 'Đăng nhập SSO thất bại');
+        state.token = j.access_token; localStorage.setItem('miniform_token', state.token); state.authModal = false;
+        state.whoami = await apiFetch('/api/whoami'); setFlash(true, 'Đăng nhập SSO thành công.'); await loadCurrentTab();
+      } catch (e) { setFlash(false, e.message); }
+    };
+    const saveTok = document.getElementById('btn-save-token');
+    if (saveTok) saveTok.onclick = async () => {
+      state.token = document.getElementById('sso-raw-token').value.trim(); localStorage.setItem('miniform_token', state.token); state.authModal = false;
+      try { state.whoami = await apiFetch('/api/whoami'); setFlash(true, 'Đã cập nhật JWT.'); await loadCurrentTab(); } catch (e) { setFlash(false, e.message); }
+    };
+    const logoutBtn = document.getElementById('btn-sso-logout');
+    if (logoutBtn) logoutBtn.onclick = () => { state.token = ''; state.whoami = null; localStorage.removeItem('miniform_token'); state.authModal = false; render(); };
+  }
+
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); state.cmdOpen = !state.cmdOpen; state.cmdQuery = ''; render(); }
+    else if (e.key === 'Escape') { state.cmdOpen = false; state.authModal = false; state.modal = null; state.drawer = null; render(); }
+  });
+
+  loadConfigAndSession();
+})();
+</script>
+</body>
+</html>

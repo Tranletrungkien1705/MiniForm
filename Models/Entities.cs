@@ -35,3 +35,39 @@ public sealed class IssuedForm
     public string? CancelReason { get; set; }
     public DateTime At { get; set; } = DateTime.Now;
 }
+
+/// <summary>Định nghĩa biểu mẫu động (Schema Builder → Publish → Public Submission).</summary>
+public sealed class DynamicForm
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public string Code { get; set; } = "";          // vd FORM-ONBOARD
+    public string Title { get; set; } = "";
+    public string? Description { get; set; }
+    public string Category { get; set; } = "Nghiệp vụ";
+    public string SchemaJson { get; set; } = "[]";  // Mảng JSON các trường [{name,label,type,required,options,placeholder}]
+    public string Status { get; set; } = "Draft";   // Draft | Published | Archived
+    public string PublicSlug { get; set; } = "";    // slug công khai không trùng
+    public int Version { get; set; } = 1;
+    public string CreatedBy { get; set; } = "system";
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+    public DateTime UpdatedAt { get; set; } = DateTime.Now;
+    public DateTime? PublishedAt { get; set; }
+}
+
+/// <summary>Hồ sơ nộp từ biểu mẫu công khai hoặc nội bộ (Pending → Approved / Rejected).</summary>
+public sealed class FormSubmission
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long FormId { get; set; }
+    public string SubmissionCode { get; set; } = "";
+    public string SubmitterName { get; set; } = "";
+    public string? SubmitterEmail { get; set; }
+    public string DataJson { get; set; } = "{}";
+    public string Status { get; set; } = "Pending"; // Pending | Approved | Rejected
+    public string? Reviewer { get; set; }
+    public string? ReviewNote { get; set; }
+    public DateTime SubmittedAt { get; set; } = DateTime.Now;
+    public DateTime? ReviewedAt { get; set; }
+}
