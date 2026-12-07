@@ -146,7 +146,13 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
 .flash.ok { background: var(--ok-bg); color: #065f46; border-color: var(--ok-border); }
 .flash.err { background: var(--err-bg); color: #991b1b; border-color: var(--err-border); }
 
-.auth-banner { background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%); color: #fff; border-radius: var(--radius-lg); padding: 20px 24px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.auth-banner { background: linear-gradient(135deg, #4338ca 0%, #4f46e5 100%); color: #fff; border-radius: var(--radius-lg); padding: 24px 28px; margin-bottom: 18px; display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap; box-shadow: var(--shadow-sm); }
+.pwd-wrap { position: relative; display: flex; align-items: center; }
+.pwd-wrap input { padding-right: 40px; }
+.pwd-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: var(--text-muted); cursor: pointer; width: 30px; height: 30px; border-radius: 6px; display: grid; place-items: center; }
+.pwd-toggle:hover { background: var(--brand-soft); color: var(--brand); }
+.auth-err-box { background: var(--err-bg); color: #991b1b; border: 1px solid var(--err-border); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; font-weight: 500; margin-bottom: 12px; }
+.auth-hint { font-size: 12px; color: var(--text-muted); background: var(--surface-subtle); border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; margin-top: 12px; }
 
 .detail-drawer-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.48); backdrop-filter: blur(2px); display: flex; justify-content: flex-end; z-index: 70; animation: drawerFade .18s ease-out; }
 @keyframes drawerFade { from { opacity: 0; } to { opacity: 1; } }
@@ -190,11 +196,19 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
 .cmd-item:hover { background: var(--brand-soft); color: var(--brand); }
 
 @media (max-width: 960px) {
-  .vc-topbar { padding: 0 12px; gap: 10px; }
+  .vc-topbar { padding: 0 12px; gap: 8px; }
   .vc-brand-sub { display: none; }
+  .vc-kbd { display: none; }
+  .vc-top-tabs { min-width: 0; }
   .vc-body { flex-direction: column; }
   .vc-sidebar, .vc-sidebar.collapsed { width: 100%; min-width: 0; height: auto; position: static; }
   .content-body { padding: 14px; }
+}
+@media (max-width: 560px) {
+  .vc-top-btn span { display: none; }
+  .vc-subbar { padding: 9px 14px; }
+  .card { min-width: 0; }
+  .toolbar input, .toolbar select { max-width: 100% !important; }
 }
 </style>
 </head>
@@ -230,12 +244,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
     ]}
   ];
   const ALL_ITEMS = MODULES.flatMap(m => m.items.map(it => ({ ...it, modId: m.id, modLabel: m.label })));
-
-  (function captureUrlToken() {
-    const u = new URL(location.href);
-    const qt = u.searchParams.get('token') || new URLSearchParams(location.hash.replace(/^#/, '')).get('token');
-    if (qt) { localStorage.setItem('miniform_token', qt); u.searchParams.delete('token'); history.replaceState(null, '', u.pathname + u.search); }
-  })();
+  const EYE_ON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 
   const state = {
     tab: 'dashboard',
@@ -244,8 +254,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
     cmdOpen: false,
     cmdQuery: '',
     authModal: false,
+    authForm: { email: '', password: '', showPass: false, loading: false, error: '' },
     ssoAuthority: 'https://minisso.onrender.com',
-    token: localStorage.getItem('miniform_token') || '',
     apiKey: localStorage.getItem('miniform_apikey') || 'demo-form',
     whoami: null,
     flash: null,
@@ -280,26 +290,32 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
 
   async function apiFetch(path, opts = {}) {
     const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
-    if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
     if (state.apiKey) headers['X-Api-Key'] = state.apiKey;
-    const res = await fetch(path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const res = await fetch(path, { credentials: 'same-origin', ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
     const txt = await res.text();
     let json = null;
     try { json = txt ? JSON.parse(txt) : null; } catch { json = { raw: txt }; }
-    if (res.status === 401) { state.whoami = null; throw new Error('Cần đăng nhập SSO để thao tác.'); }
+    if (res.status === 401) {
+      state.whoami = null;
+      state.authForm.error = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+      state.authModal = true;
+      render();
+      throw new Error('Phiên đăng nhập đã hết hạn.');
+    }
     if (!res.ok) throw new Error(json?.error || `Lỗi HTTP ${res.status}`);
     return json;
   }
 
   async function loadConfigAndSession() {
     try {
-      const cfg = await fetch('/api/auth/config').then(r => r.json());
+      const cfg = await fetch('/api/auth/config', { credentials: 'same-origin' }).then(r => r.json());
       if (cfg?.ssoAuthority) state.ssoAuthority = cfg.ssoAuthority;
     } catch { /* fallback default */ }
-    if (state.token) {
-      try { state.whoami = await apiFetch('/api/whoami'); await loadCurrentTab(); }
-      catch { state.whoami = null; }
-    }
+    try {
+      const sess = await fetch('/api/auth/session', { credentials: 'same-origin' }).then(r => r.json());
+      if (sess?.authenticated) { state.whoami = sess; await loadCurrentTab(); }
+      else { state.whoami = null; }
+    } catch { state.whoami = null; }
     if (location.hash.startsWith('#/public/')) {
       state.publicSlug = location.hash.replace('#/public/', '').trim();
       state.tab = 'public';
@@ -324,7 +340,7 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
 
   async function loadCurrentTab() {
     if (state.tab === 'public') { await loadPublicForm(state.publicSlug); return; }
-    if (!state.token) return;
+    if (!state.whoami) return;
     try {
       const t = state.tab;
       if (t === 'dashboard') {
@@ -442,16 +458,16 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
         </div>` : '<div class="card"><p class="muted">Nhập slug của biểu mẫu đã Publish (VD: <code>tiep-nhan-nhan-su</code> hoặc <code>de-nghi-tam-ung</code>) để hiển thị.</p></div>'}`;
     }
 
-    if (!state.token || !state.whoami) {
+    if (!state.whoami) {
       return `
         <div class="auth-banner">
           <div>
-            <h2 style="margin:0 0 4px;color:#fff">Xác thực SSO để quản trị MiniForm</h2>
-            <div style="font-size:13px;color:rgba(255,255,255,0.85)">Đăng nhập qua SSO (<code>${esc(state.ssoAuthority)}</code>) để thiết kế Schema biểu mẫu, duyệt hồ sơ và cấp phát phôi ấn chỉ. (Bạn vẫn có thể mở tab <b>Nộp Hồ sơ Công khai</b> mà không cần đăng nhập.)</div>
+            <h2 style="margin:0 0 4px;color:#fff">Quản trị Biểu mẫu Động &amp; Phôi Ấn chỉ (MiniForm)</h2>
+            <div style="font-size:13px;color:rgba(255,255,255,0.88)">Đăng nhập bằng Email &amp; Mật khẩu để thiết kế Schema biểu mẫu, duyệt hồ sơ và cấp phát phôi ấn chỉ. (Tab <b>Nộp Hồ sơ Công khai</b> luôn mở không cần đăng nhập.)</div>
           </div>
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button type="button" class="btn ghost" data-nav="public">Mở Biểu mẫu Công khai</button>
-            <button type="button" class="btn" style="background:#fff;color:var(--brand)" data-act="open-auth">Đăng nhập SSO</button>
+            <button type="button" class="btn" style="background:#fff;color:var(--brand)" data-act="open-auth">Đăng nhập hệ thống</button>
           </div>
         </div>`;
     }
@@ -684,14 +700,44 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
       return `<div class="modal-bg" id="cmd-bg"><div class="modal"><input class="cmd-input" id="cmd-input" autofocus value="${esc(state.cmdQuery)}" placeholder="Tìm nhanh biểu mẫu, trình thiết kế, hồ sơ, dải phôi… (Esc)"><div class="cmd-list">${hits.map(it => `<button class="cmd-item" data-cmd-nav="${it.id}"><span><b>${esc(it.label)}</b> <span class="muted">(${esc(it.modLabel)})</span></span><span class="pill">${esc(it.tag)}</span></button>`).join('')}</div></div></div>`;
     }
     if (state.authModal) {
-      return `<div class="modal-bg" id="modal-bg"><div class="modal">
-        <div class="modal-head"><h2>Đăng nhập SSO MiniForm</h2><button type="button" class="btn xs gray" data-close-modal>Đóng</button></div>
+      const f = state.authForm;
+      return `<div class="modal-bg" id="modal-bg"><div class="modal" style="width:min(440px,100%)">
+        <div class="modal-head"><h2>${state.whoami ? 'Thông tin Phiên đăng nhập' : 'Đăng nhập MiniForm'}</h2><button type="button" class="btn xs gray" data-close-modal>Đóng</button></div>
         <div class="modal-body">
-          <div class="form-grid"><div><label>Email SSO</label><input id="sso-email" value="admin@minisso.dev"></div><div><label>Mật khẩu</label><input id="sso-pass" type="password" value="Admin@123"></div></div>
-          <button type="button" class="btn sm" id="btn-sso-login" style="margin-top:10px">Đăng nhập & Lấy JWT</button>
-          <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
-          <label>Hoặc dán Bearer Token</label><textarea id="sso-raw-token" rows="3" class="mono">${esc(state.token)}</textarea>
-          <div style="margin-top:8px;display:flex;justify-content:flex-end;gap:8px">${state.token ? '<button type="button" class="btn danger sm" id="btn-sso-logout">Đăng xuất</button>' : ''}<button type="button" class="btn ghost sm" id="btn-save-token">Áp dụng Token</button></div>
+          ${state.whoami ? `
+            <div style="padding:12px 14px;border:1px solid var(--ok-border);background:var(--ok-bg);border-radius:10px;margin-bottom:14px">
+              <div style="font-size:12px;color:#065f46;font-weight:700;text-transform:uppercase">Đang đăng nhập</div>
+              <div style="font-size:15px;font-weight:800;margin-top:4px">${esc(state.whoami.name || state.whoami.email)}</div>
+              <div class="mono muted" style="margin-top:2px">${esc(state.whoami.email || '')}</div>
+              <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+                ${(state.whoami.roles || []).map(r => `<span class="badge success">${esc(r)}</span>`).join('')}
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button type="button" class="btn gray sm" data-close-modal>Đóng</button>
+              <button type="button" class="btn danger sm" id="btn-sso-logout">Đăng xuất</button>
+            </div>
+          ` : `
+            <form id="auth-login-form">
+              ${f.error ? `<div class="auth-err-box" role="alert">${esc(f.error)}</div>` : ''}
+              <div style="margin-bottom:12px">
+                <label for="sso-email">Email đăng nhập *</label>
+                <input id="sso-email" type="email" autocomplete="username" required autofocus value="${esc(f.email)}" placeholder="admin@minisso.dev" ${f.loading ? 'disabled' : ''}>
+              </div>
+              <div style="margin-bottom:14px">
+                <label for="sso-pass">Mật khẩu *</label>
+                <div class="pwd-wrap">
+                  <input id="sso-pass" type="${f.showPass ? 'text' : 'password'}" autocomplete="current-password" required value="${esc(f.password)}" placeholder="Nhập mật khẩu…" ${f.loading ? 'disabled' : ''}>
+                  <button type="button" class="pwd-toggle" id="btn-toggle-pass" aria-label="${f.showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}" title="${f.showPass ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}">${f.showPass ? EYE_OFF : EYE_ON}</button>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px">
+                <button type="button" class="btn gray sm" data-close-modal ${f.loading ? 'disabled' : ''}>Hủy</button>
+                <button type="submit" class="btn" id="btn-sso-login" ${f.loading ? 'disabled' : ''}>${f.loading ? 'Đang xác thực…' : 'Đăng nhập'}</button>
+              </div>
+              <div class="auth-hint">Xác thực an toàn qua cookie phiên <code>HttpOnly</code> tại máy chủ.</div>
+            </form>
+          `}
         </div></div></div>`;
     }
     if (state.modal === 'new-template') {
@@ -738,7 +784,12 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
             <div class="breadcrumb"><span>MiniForm</span><span>›</span><span>${esc(activeMod.label)}</span><span>›</span><strong>${esc(activeItem.label)}</strong></div>
             <div class="subbar-right">
               <div class="topbar-pill"><span class="muted">ApiKey:</span><b class="mono">${esc(state.apiKey)}</b></div>
-              <button type="button" class="btn xs ${state.whoami ? 'ghost' : ''}" data-act="open-auth">${state.whoami ? `SSO: ${esc(state.whoami.email || state.whoami.name)}` : 'Đăng nhập SSO'}</button>
+              ${state.whoami ? `
+                <button type="button" class="btn xs ghost" data-act="open-auth">${esc(state.whoami.email || state.whoami.name)}</button>
+                <button type="button" class="btn xs danger" id="btn-top-logout">Đăng xuất</button>
+              ` : `
+                <button type="button" class="btn xs" data-act="open-auth">Đăng nhập</button>
+              `}
               <a href="/swagger" target="_blank" rel="noreferrer" class="btn xs ghost">Swagger</a>
             </div>
           </div>
@@ -760,7 +811,7 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
       const m = MODULES.find(x => x.id === el.dataset.mod);
       if (m && !m.items.some(i => i.id === state.tab)) navigate(m.items[0].id);
     });
-    document.querySelectorAll('[data-act="open-auth"]').forEach(el => el.onclick = () => { state.authModal = true; render(); });
+    document.querySelectorAll('[data-act="open-auth"]').forEach(el => el.onclick = () => { state.authForm.error = ''; state.authModal = true; render(); });
     document.querySelectorAll('[data-modal]').forEach(el => el.onclick = () => { state.modal = el.dataset.modal; render(); });
     document.querySelectorAll('[data-close-modal]').forEach(el => el.onclick = () => { state.modal = null; state.authModal = false; render(); });
     document.querySelectorAll('[data-close-drawer]').forEach(el => el.onclick = () => { state.drawer = null; render(); });
@@ -795,7 +846,7 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
     const expCsv = document.getElementById('dr-export-csv');
     if (expCsv) expCsv.onclick = async () => {
       try {
-        const res = await fetch(`/api/forms/${expCsv.dataset.id}/export-csv`, { headers: { 'Authorization': 'Bearer ' + state.token, 'X-Api-Key': state.apiKey } });
+        const res = await fetch(`/api/forms/${expCsv.dataset.id}/export-csv`, { credentials: 'same-origin', headers: { 'X-Api-Key': state.apiKey } });
         if (!res.ok) throw new Error('Không xuất được CSV');
         const blob = await res.blob();
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${expCsv.dataset.code.toLowerCase()}-submissions.csv`; a.click();
@@ -882,25 +933,54 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
       } catch (e) { setFlash(false, e.message); }
     };
 
-    const ssoLogin = document.getElementById('btn-sso-login');
-    if (ssoLogin) ssoLogin.onclick = async () => {
-      const username = document.getElementById('sso-email').value.trim(), password = document.getElementById('sso-pass').value;
-      try {
-        const body = new URLSearchParams({ grant_type: 'password', client_id: 'fleet-service', client_secret: 'service-secret-demo', username, password, scope: 'openid profile email roles' });
-        const r = await fetch(`${state.ssoAuthority.replace(/\/+$/, '')}/oauth/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body });
-        const j = await r.json();
-        if (!r.ok || !j.access_token) throw new Error(j.error || 'Đăng nhập SSO thất bại');
-        state.token = j.access_token; localStorage.setItem('miniform_token', state.token); state.authModal = false;
-        state.whoami = await apiFetch('/api/whoami'); setFlash(true, 'Đăng nhập SSO thành công.'); await loadCurrentTab();
-      } catch (e) { setFlash(false, e.message); }
+    const togglePass = document.getElementById('btn-toggle-pass');
+    if (togglePass) togglePass.onclick = () => {
+      state.authForm.email = document.getElementById('sso-email')?.value ?? state.authForm.email;
+      state.authForm.password = document.getElementById('sso-pass')?.value ?? state.authForm.password;
+      state.authForm.showPass = !state.authForm.showPass;
+      render();
     };
-    const saveTok = document.getElementById('btn-save-token');
-    if (saveTok) saveTok.onclick = async () => {
-      state.token = document.getElementById('sso-raw-token').value.trim(); localStorage.setItem('miniform_token', state.token); state.authModal = false;
-      try { state.whoami = await apiFetch('/api/whoami'); setFlash(true, 'Đã cập nhật JWT.'); await loadCurrentTab(); } catch (e) { setFlash(false, e.message); }
+    const loginForm = document.getElementById('auth-login-form');
+    if (loginForm) loginForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const email = (document.getElementById('sso-email')?.value || '').trim();
+      const password = document.getElementById('sso-pass')?.value || '';
+      state.authForm.email = email;
+      state.authForm.password = password;
+      if (!email || !password) { state.authForm.error = 'Vui lòng nhập đầy đủ email và mật khẩu.'; render(); return; }
+      state.authForm.loading = true; state.authForm.error = ''; render();
+      try {
+        const r = await fetch('/api/auth/login', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const j = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(j?.error || 'Email hoặc mật khẩu không đúng.');
+        const sess = await fetch('/api/auth/session', { credentials: 'same-origin' }).then(x => x.json());
+        if (!sess?.authenticated) throw new Error('Không khởi tạo được phiên đăng nhập.');
+        state.whoami = sess;
+        state.authModal = false;
+        state.authForm = { email: '', password: '', showPass: false, loading: false, error: '' };
+        setFlash(true, 'Đăng nhập thành công: ' + (sess.email || sess.name));
+        await loadCurrentTab();
+      } catch (err) {
+        state.authForm.loading = false;
+        state.authForm.error = err?.message || 'Đăng nhập thất bại.';
+        render();
+      }
+    };
+    const doLogout = async () => {
+      try { await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }); } catch {}
+      state.whoami = null; state.authModal = false; state.drawer = null;
+      state.data = { dashboard: null, forms: [], submissions: [], templates: [] };
+      setFlash(true, 'Đã đăng xuất khỏi hệ thống.');
+      render();
     };
     const logoutBtn = document.getElementById('btn-sso-logout');
-    if (logoutBtn) logoutBtn.onclick = () => { state.token = ''; state.whoami = null; localStorage.removeItem('miniform_token'); state.authModal = false; render(); };
+    if (logoutBtn) logoutBtn.onclick = doLogout;
+    const topLogoutBtn = document.getElementById('btn-top-logout');
+    if (topLogoutBtn) topLogoutBtn.onclick = doLogout;
   }
 
   window.addEventListener('keydown', e => {
