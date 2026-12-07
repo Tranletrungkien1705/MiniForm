@@ -96,4 +96,22 @@ public class FormServiceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => svc.AllocateAsync(tid, "INV-03"));
         }
     }
+
+    [Fact]
+    public async Task Seeder_Backfill_IsIdempotent_And_PopulatesRichData()
+    {
+        var (db, _, conn) = await NewSvc();
+        using (conn)
+        {
+            var f1 = await db.DynamicForms.CountAsync();
+            var s1 = await db.FormSubmissions.CountAsync();
+
+            Assert.True(f1 >= 16);
+            Assert.True(s1 >= 42);
+
+            await Seeder.SeedAsync(db);
+            Assert.Equal(f1, await db.DynamicForms.CountAsync());
+            Assert.Equal(s1, await db.FormSubmissions.CountAsync());
+        }
+    }
 }

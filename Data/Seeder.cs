@@ -240,6 +240,215 @@ public static class Seeder
             "Rejected", "admin@minisso.dev", "Biển số xe chưa trùng khớp dữ liệu chủ xe trên hệ thống DMS", 20, 14);
 
         await db.SaveChangesAsync();
+
+        await SeedRichEnterpriseDataAsync(db);
+    }
+
+    /// <summary>Backfill thêm 8+ biểu mẫu nghiệp vụ vận hành đa kênh &amp; 22+ hồ sơ nộp — 100% idempotent theo Code/SubmissionCode.</summary>
+    public static async Task SeedRichEnterpriseDataAsync(AppDbContext db)
+    {
+        var org = TenantContext.DefaultOrgId;
+
+        var import1688Schema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "lotCode", label = "Mã lô hàng đề xuất", type = "text", required = true, placeholder = "VD: LOT-1688-2026-12" },
+            new { name = "supplierShop", label = "Nhà cung cấp / Xưởng 1688", type = "text", required = true },
+            new { name = "borderGate", label = "Cửa khẩu thông quan dự kiến", type = "select", required = true, options = new[] { "Cửa khẩu Hữu Nghị (Lạng Sơn)", "Cửa khẩu Tân Thanh (Lạng Sơn)", "Cửa khẩu Móng Cái (Quảng Ninh)", "Cửa khẩu Lào Cai" } },
+            new { name = "totalCny", label = "Tổng giá trị hàng (CNY)", type = "number", required = true },
+            new { name = "destWarehouse", label = "Kho nhập hàng", type = "select", required = true, options = new[] { "Kho Long Biên (Hà Nội)", "Kho Thủ Đức (TP.HCM)", "Kho Đà Nẵng" } },
+            new { name = "urgent", label = "Ưu tiên thông quan nhanh phục vụ chiến dịch", type = "checkbox", required = false }
+        });
+
+        var csat2472Schema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "touchpoint", label = "Mốc khảo sát sau dịch vụ", type = "select", required = true, options = new[] { "24 giờ sau giao xe/đơn", "72 giờ sau sửa chữa/lắp đặt" } },
+            new { name = "ticketNo", label = "Mã đơn / Lệnh sửa chữa", type = "text", required = true },
+            new { name = "npsScore", label = "Điểm hài lòng chung (1-10)", type = "number", required = true },
+            new { name = "recommend", label = "Sẵn sàng giới thiệu cho người quen", type = "checkbox", required = false },
+            new { name = "issueNote", label = "Điểm cần cải thiện", type = "textarea", required = false }
+        });
+
+        var kocRegSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "channelName", label = "Tên kênh TikTok / YouTube / Facebook", type = "text", required = true },
+            new { name = "platform", label = "Nền tảng chính", type = "select", required = true, options = new[] { "TikTok Shop", "Shopee Video", "Facebook Reels", "YouTube Shorts" } },
+            new { name = "followers", label = "Số lượng người theo dõi (Followers)", type = "number", required = true },
+            new { name = "phone", label = "Số điện thoại Zalo liên hệ", type = "text", required = true },
+            new { name = "sampleRequired", label = "Đăng ký nhận hộp sản phẩm mẫu quay review", type = "checkbox", required = false }
+        });
+
+        var rmaSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "orderCode", label = "Mã đơn hàng / Serial tem MiniStamp", type = "text", required = true },
+            new { name = "requestType", label = "Hình thức yêu cầu", type = "select", required = true, options = new[] { "Đổi mới 1-1 trong 7 ngày", "Bảo hành sửa chữa chính hãng", "Hoàn tiền do lỗi vận chuyển" } },
+            new { name = "reason", label = "Mô tả lỗi / Tình trạng thực tế", type = "textarea", required = true },
+            new { name = "pickupHub", label = "Điểm tiếp nhận gần nhất", type = "select", required = true, options = new[] { "Kho Long Biên", "Kho Thủ Đức", "Kho Đà Nẵng", "Gửi qua bưu cục 3PL" } }
+        });
+
+        var discountHtcSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "dealerCode", label = "Mã đại lý / Showroom MiniHTC", type = "text", required = true },
+            new { name = "orderRef", label = "Số đơn hàng / Hợp đồng", type = "text", required = true },
+            new { name = "discountPercent", label = "Tỷ lệ chiết khấu đề xuất (%)", type = "number", required = true },
+            new { name = "discountAmount", label = "Giá trị chiết khấu quy đổi (VNĐ)", type = "number", required = true },
+            new { name = "justification", label = "Lý do áp dụng ngoài khung chuẩn", type = "textarea", required = true }
+        });
+
+        var b2bAcceptSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "contractNo", label = "Số hợp đồng B2B", type = "text", required = true },
+            new { name = "partnerName", label = "Tên doanh nghiệp nghiệm thu", type = "text", required = true },
+            new { name = "deliveredQty", label = "Số lượng đã bàn giao đủ", type = "number", required = true },
+            new { name = "handoverDate", label = "Ngày ký biên bản nghiệm thu", type = "date", required = true },
+            new { name = "invoiceIssued", label = "Đã xuất hóa đơn VAT QinvoiceLite kèm theo", type = "checkbox", required = false }
+        });
+
+        var codVietQrSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "orderCode", label = "Mã đơn hàng COD ban đầu", type = "text", required = true },
+            new { name = "vietQrTransId", label = "Mã giao dịch VietQR đối soát", type = "text", required = true },
+            new { name = "paidAmount", label = "Số tiền thực nhận (VNĐ)", type = "number", required = true },
+            new { name = "voucherApplied", label = "Áp dụng mã giảm 15K đổi COD sang VietQR", type = "checkbox", required = false }
+        });
+
+        var wmsTransferSchema = JsonSerializer.Serialize(new object[]
+        {
+            new { name = "fromHub", label = "Kho xuất điều chuyển", type = "select", required = true, options = new[] { "Kho Long Biên (HN)", "Cảng Hải Phòng", "Kho Thủ Đức (HCM)", "Cảng Cát Lái" } },
+            new { name = "toHub", label = "Kho nhận hàng", type = "select", required = true, options = new[] { "Kho Đà Nẵng", "Kho Thủ Đức (HCM)", "Kho Long Biên (HN)", "Kho Cần Thơ" } },
+            new { name = "skuCount", label = "Số mã SKU / Kiện hàng", type = "number", required = true },
+            new { name = "etaDate", label = "Ngày dự kiến nhập kho đích", type = "date", required = true }
+        });
+
+        var richFormDefs = new DynamicForm[]
+        {
+            new() { OrgId = org, Code = "FORM-IMPORT-1688", Title = "Phiếu Đề xuất Nhập Lô Hàng 1688", Description = "Trình duyệt kế hoạch nhập lô hàng từ xưởng 1688 qua cửa khẩu phía Bắc về kho trung chuyển.", Category = "Thu mua & XNK", SchemaJson = import1688Schema, Status = "Published", PublicSlug = "de-xuat-nhap-lo-1688", Version = 1, CreatedBy = "xnk@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-16), UpdatedAt = DateTime.Now.AddDays(-5), PublishedAt = DateTime.Now.AddDays(-5) },
+            new() { OrgId = org, Code = "FORM-CSAT-2472", Title = "Khảo sát Hài lòng sau Dịch vụ 24h/72h", Description = "Đo lường chỉ số NPS và phản hồi chất lượng sau 24h giao hàng hoặc 72h bảo dưỡng.", Category = "CSKH", SchemaJson = csat2472Schema, Status = "Published", PublicSlug = "khao-sat-hai-long-24h-72h", Version = 2, CreatedBy = "cskh@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-14), UpdatedAt = DateTime.Now.AddDays(-4), PublishedAt = DateTime.Now.AddDays(-4) },
+            new() { OrgId = org, Code = "FORM-KOC-REG", Title = "Đơn Đăng ký KOC/Affiliate", Description = "Tiếp nhận hồ sơ nhà sáng tạo nội dung đăng ký hợp tác livestream và gắn giỏ hàng affiliate.", Category = "Marketing", SchemaJson = kocRegSchema, Status = "Published", PublicSlug = "dang-ky-koc-affiliate", Version = 1, CreatedBy = "koc@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-13), UpdatedAt = DateTime.Now.AddDays(-6), PublishedAt = DateTime.Now.AddDays(-6) },
+            new() { OrgId = org, Code = "FORM-RMA-RETURN", Title = "Phiếu Yêu cầu Bảo hành & Đổi trả", Description = "Tiếp nhận yêu cầu đổi trả 1-1 hoặc bảo hành phụ kiện có mã tem QR MiniStamp.", Category = "Bảo hành", SchemaJson = rmaSchema, Status = "Published", PublicSlug = "yeu-cau-bao-hanh-doi-tra", Version = 1, CreatedBy = "care@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-12), UpdatedAt = DateTime.Now.AddDays(-3), PublishedAt = DateTime.Now.AddDays(-3) },
+            new() { OrgId = org, Code = "FORM-DISCOUNT-HTC", Title = "Phiếu Duyệt Chiết khấu Bán hàng MiniHTC", Description = "Trình phê duyệt chính sách chiết khấu thương mại vượt khung chuẩn cho đại lý MiniHTC.", Category = "Bán hàng", SchemaJson = discountHtcSchema, Status = "Published", PublicSlug = "duyet-chiet-khau-minihtc", Version = 1, CreatedBy = "sales@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-10), UpdatedAt = DateTime.Now.AddDays(-2), PublishedAt = DateTime.Now.AddDays(-2) },
+            new() { OrgId = org, Code = "FORM-B2B-ACCEPT", Title = "Biên bản Nghiệm thu B2B", Description = "Xác nhận bàn giao đủ số lượng, chất lượng lô hàng doanh nghiệp và kích hoạt xuất hóa đơn VAT.", Category = "B2B", SchemaJson = b2bAcceptSchema, Status = "Published", PublicSlug = "bien-ban-nghiem-thu-b2b", Version = 1, CreatedBy = "b2b@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-8), UpdatedAt = DateTime.Now.AddDays(-2), PublishedAt = DateTime.Now.AddDays(-2) },
+            new() { OrgId = org, Code = "FORM-COD-VIETQR", Title = "Phiếu Đối soát Đổi COD sang VietQR", Description = "Ghi nhận giao dịch khách hàng chuyển từ thu hộ COD sang quét VietQR hưởng voucher 15K.", Category = "Tài chính", SchemaJson = codVietQrSchema, Status = "Published", PublicSlug = "doi-soat-cod-vietqr", Version = 1, CreatedBy = "ketoan@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-7), UpdatedAt = DateTime.Now.AddDays(-1), PublishedAt = DateTime.Now.AddDays(-1) },
+            new() { OrgId = org, Code = "FORM-WMS-TRANSFER", Title = "Phiếu Điều chuyển Kho Liên vùng", Description = "Đề xuất luân chuyển tồn kho giữa Long Biên, Hải Phòng, Đà Nẵng và Thủ Đức.", Category = "Kho vận", SchemaJson = wmsTransferSchema, Status = "Draft", PublicSlug = "dieu-chuyen-kho-lien-vung", Version = 1, CreatedBy = "wms@vinacore.vn", CreatedAt = DateTime.Now.AddDays(-5), UpdatedAt = DateTime.Now.AddDays(-1) }
+        };
+
+        var formMap = new Dictionary<string, DynamicForm>(StringComparer.OrdinalIgnoreCase);
+        bool addedForms = false;
+        foreach (var fd in richFormDefs)
+        {
+            var existing = await db.DynamicForms.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(f => (f.OrgId == org && f.Code == fd.Code) || f.PublicSlug == fd.PublicSlug);
+            if (existing == null)
+            {
+                db.DynamicForms.Add(fd);
+                existing = fd;
+                addedForms = true;
+            }
+            formMap[fd.Code] = existing;
+        }
+        if (addedForms) await db.SaveChangesAsync();
+
+        var existingSubs = (await db.FormSubmissions.IgnoreQueryFilters()
+            .Where(s => s.OrgId == org)
+            .Select(s => s.SubmissionCode)
+            .ToListAsync())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        void AddRichSub(string formCode, string subCode, string name, string email, object dataObj, string status, string? reviewer, string? reviewNote, int hoursAgo, int? reviewedHoursAgo = null)
+        {
+            if (existingSubs.Contains(subCode)) return;
+            if (!formMap.TryGetValue(formCode, out var form)) return;
+            db.FormSubmissions.Add(new FormSubmission
+            {
+                OrgId = org,
+                FormId = form.Id,
+                SubmissionCode = subCode,
+                SubmitterName = name,
+                SubmitterEmail = email,
+                DataJson = JsonSerializer.Serialize(dataObj),
+                Status = status,
+                Reviewer = reviewer,
+                ReviewNote = reviewNote,
+                SubmittedAt = DateTime.Now.AddHours(-hoursAgo),
+                ReviewedAt = reviewedHoursAgo.HasValue ? DateTime.Now.AddHours(-reviewedHoursAgo.Value) : null
+            });
+            existingSubs.Add(subCode);
+        }
+
+        AddRichSub("FORM-IMPORT-1688", "SUB-2026-0021", "Nguyễn Minh Tú", "tu.nm@vinacore.vn",
+            new { lotCode = "LOT-1688-2026-12A", supplierShop = "Shenzhen SmartAuto Parts Co.", borderGate = "Cửa khẩu Hữu Nghị (Lạng Sơn)", totalCny = 185000, destWarehouse = "Kho Long Biên (Hà Nội)", urgent = true },
+            "Pending", null, null, 3);
+        AddRichSub("FORM-IMPORT-1688", "SUB-2026-0022", "Lý Thị Thanh Trúc", "truc.ltt@vinacore.vn",
+            new { lotCode = "LOT-1688-2026-11C", supplierShop = "Guangzhou CarCare Factory", borderGate = "Cửa khẩu Tân Thanh (Lạng Sơn)", totalCny = 94500, destWarehouse = "Kho Thủ Đức (TP.HCM)", urgent = false },
+            "Approved", "quan.tm@vinacore.vn", "Đã duyệt hạn mức nhập kho tháng 12, chuyển XNK mở tờ khai", 96, 80);
+        AddRichSub("FORM-IMPORT-1688", "SUB-2026-0023", "Trần Quốc Việt", "viet.tq@vinacore.vn",
+            new { lotCode = "LOT-1688-2026-11D", supplierShop = "Yiwu Lighting Accessories", borderGate = "Cửa khẩu Móng Cái (Quảng Ninh)", totalCny = 260000, destWarehouse = "Kho Long Biên (Hà Nội)", urgent = true },
+            "Rejected", "thao.np@vinacore.vn", "Tồn kho mã đèn LED hiện đủ bán 60 ngày, hoãn nhập sang tháng sau", 72, 60);
+
+        AddRichSub("FORM-CSAT-2472", "SUB-2026-0024", "Phạm Hoàng Nam", "nam.ph@gmail.com",
+            new { touchpoint = "24 giờ sau giao xe/đơn", ticketNo = "DH-2604-1012", npsScore = 10, recommend = true, issueNote = "Giao hàng nhanh, đổi sang VietQR giảm 15K rất tiện." },
+            "Approved", "cskh@vinacore.vn", "Đã cộng điểm thành viên cho khách hàng", 48, 44);
+        AddRichSub("FORM-CSAT-2472", "SUB-2026-0025", "Võ Thị Thu Thủy", "thuy.vt@gmail.com",
+            new { touchpoint = "72 giờ sau sửa chữa/lắp đặt", ticketNo = "RO-2604-0211", npsScore = 9, recommend = true, issueNote = "KTV hướng dẫn kiểm tra áp suất lốp chu đáo." },
+            "Approved", "cskh@vinacore.vn", "Đã ghi nhận KPI Xưởng MiniService", 36, 30);
+        AddRichSub("FORM-CSAT-2472", "SUB-2026-0026", "Đinh Văn Hùng", "hung.dv@yahoo.com",
+            new { touchpoint = "72 giờ sau sửa chữa/lắp đặt", ticketNo = "RO-2604-0225", npsScore = 5, recommend = false, issueNote = "Ốp nhựa taplo lắp chưa khít, cần hẹn kiểm tra lại." },
+            "Pending", null, null, 4);
+
+        AddRichSub("FORM-KOC-REG", "SUB-2026-0027", "Nguyễn Thảo My (MyReviewXe)", "my.koc@tiktok.vn",
+            new { channelName = "MyReviewXe Official", platform = "TikTok Shop", followers = 285000, phone = "0908112244", sampleRequired = true },
+            "Approved", "linh.dn@vinacore.vn", "Đạt tiêu chuẩn KOC hạng Vàng, duyệt gửi combo mẫu + mã hoa hồng 12%", 64, 52);
+        AddRichSub("FORM-KOC-REG", "SUB-2026-0028", "Lê Tuấn Khang", "khang.lt@gmail.com",
+            new { channelName = "Khang Gara Vlog", platform = "YouTube Shorts", followers = 64000, phone = "0917223355", sampleRequired = true },
+            "Pending", null, null, 6);
+        AddRichSub("FORM-KOC-REG", "SUB-2026-0029", "Trần Ngọc Diệp", "diep.tn@gmail.com",
+            new { channelName = "Diệp Daily", platform = "Facebook Reels", followers = 1800, phone = "0933445566", sampleRequired = true },
+            "Rejected", "linh.dn@vinacore.vn", "Kênh chưa đạt ngưỡng tối thiểu 10.000 followers cho đợt cấp mẫu", 50, 42);
+
+        AddRichSub("FORM-RMA-RETURN", "SUB-2026-0030", "Hoàng Anh Đức", "duc.ha@gmail.com",
+            new { orderCode = "DH-2604-0877 / ST-99210", requestType = "Đổi mới 1-1 trong 7 ngày", reason = "Camera hành trình bị sọc màn hình khi khởi động", pickupHub = "Kho Long Biên" },
+            "Approved", "care@vinacore.vn", "Xác nhận tem MiniStamp hợp lệ, xuất kho đổi mới 1-1", 40, 32);
+        AddRichSub("FORM-RMA-RETURN", "SUB-2026-0031", "Bùi Thị Lan", "lan.bt@gmail.com",
+            new { orderCode = "DH-2604-0915 / ST-99402", requestType = "Bảo hành sửa chữa chính hãng", reason = "Bơm lốp điện tử không lên nguồn sau 4 tháng sử dụng", pickupHub = "Kho Thủ Đức" },
+            "Pending", null, null, 5);
+        AddRichSub("FORM-RMA-RETURN", "SUB-2026-0032", "Ngô Quốc Trung", "trung.nq@gmail.com",
+            new { orderCode = "DH-2604-0501", requestType = "Hoàn tiền do lỗi vận chuyển", reason = "Tem bảo hành bị rách do tự ý tháo mở", pickupHub = "Gửi qua bưu cục 3PL" },
+            "Rejected", "care@vinacore.vn", "Sản phẩm có dấu hiệu tự ý tháo mở làm rách tem niêm phong", 28, 20);
+
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0033", "Phạm Thu Hà", "ha.pt@minihtc.vn",
+            new { dealerCode = "HTC-HN-01", orderRef = "SO-HTC-2026-441", discountPercent = 8.5, discountAmount = 42500000, justification = "Đơn hàng lô 15 xe cho doanh nghiệp vận tải hành khách" },
+            "Pending", null, null, 2);
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0034", "Nguyễn Hải Đăng", "dang.nh@minihtc.vn",
+            new { dealerCode = "HTC-HCM-03", orderRef = "SO-HTC-2026-419", discountPercent = 6.0, discountAmount = 28800000, justification = "Chiết khấu ký hợp đồng nguyên tắc Quý 4 tại MiniShowroom" },
+            "Approved", "quan.tm@vinacore.vn", "Đồng ý duyệt chiết khấu 6% theo biên bản thỏa thuận B2B", 76, 68);
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0035", "Lê Thị Kim Oanh", "oanh.ltk@minihtc.vn",
+            new { dealerCode = "HTC-DN-02", orderRef = "SO-HTC-2026-428", discountPercent = 14.0, discountAmount = 56000000, justification = "Đề xuất giảm sâu vượt trần biên lợi nhuận" },
+            "Rejected", "quan.tm@vinacore.vn", "Vượt trần chiết khấu tối đa 10% của khu vực Miền Trung", 54, 46);
+
+        AddRichSub("FORM-B2B-ACCEPT", "SUB-2026-0036", "Công ty CP Logistics Phương Đông", "muasam@phuongdonglog.vn",
+            new { contractNo = "HDKT-B2B-2026-18", partnerName = "Công ty CP Logistics Phương Đông", deliveredQty = 40, handoverDate = DateTime.Today.AddDays(-3).ToString("yyyy-MM-dd"), invoiceIssued = true },
+            "Approved", "b2b@vinacore.vn", "Đã ký biên bản nghiệm thu và phát hành hóa đơn QinvoiceLite", 88, 74);
+        AddRichSub("FORM-B2B-ACCEPT", "SUB-2026-0037", "Công ty TNHH Vận tải Biển Đông", "procurement@biendongtrans.vn",
+            new { contractNo = "HDKT-B2B-2026-24", partnerName = "Công ty TNHH Vận tải Biển Đông", deliveredQty = 25, handoverDate = DateTime.Today.ToString("yyyy-MM-dd"), invoiceIssued = false },
+            "Pending", null, null, 1);
+
+        AddRichSub("FORM-COD-VIETQR", "SUB-2026-0038", "Trịnh Quang Hải", "hai.tq@gmail.com",
+            new { orderCode = "DH-2604-1012", vietQrTransId = "FT263419082112", paidAmount = 1435000, voucherApplied = true },
+            "Approved", "ketoan@vinacore.vn", "Đã khớp sao kê VietQR + áp dụng voucher 15K", 32, 26);
+        AddRichSub("FORM-COD-VIETQR", "SUB-2026-0039", "Ngô Thanh Tâm", "tam.nt@gmail.com",
+            new { orderCode = "DH-2604-1024", vietQrTransId = "FT263419082994", paidAmount = 2185000, voucherApplied = true },
+            "Pending", null, null, 2);
+        AddRichSub("FORM-COD-VIETQR", "SUB-2026-0040", "Đặng Văn Long", "long.dv@gmail.com",
+            new { orderCode = "DH-2604-0999", vietQrTransId = "FT263419000001", paidAmount = 450000, voucherApplied = false },
+            "Rejected", "ketoan@vinacore.vn", "Số tiền chuyển thiếu 150.000đ so với giá trị đơn sau giảm", 24, 18);
+
+        AddRichSub("FORM-WMS-TRANSFER", "SUB-2026-0041", "Phan Văn Tài", "tai.pv@vinacore.vn",
+            new { fromHub = "Cảng Hải Phòng", toHub = "Kho Long Biên (HN)", skuCount = 120, etaDate = DateTime.Today.AddDays(2).ToString("yyyy-MM-dd") },
+            "Approved", "thao.np@vinacore.vn", "Đã điều xe tải 5 tấn nhận hàng tại Cảng Hải Phòng", 44, 38);
+        AddRichSub("FORM-WMS-TRANSFER", "SUB-2026-0042", "Phạm Thu Dung", "dung.pt@vinacore.vn",
+            new { fromHub = "Kho Thủ Đức (HCM)", toHub = "Kho Đà Nẵng", skuCount = 45, etaDate = DateTime.Today.AddDays(4).ToString("yyyy-MM-dd") },
+            "Pending", null, null, 3);
+
+        await db.SaveChangesAsync();
     }
 
     private static async Task MigrateSchemaAsync(AppDbContext db)
