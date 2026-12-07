@@ -194,7 +194,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
-            query = query.Where(f => EF.Functions.Like(f.Code, pat) || EF.Functions.Like(f.Title, pat) || EF.Functions.Like(f.Category, pat));
+            query = db.Database.IsNpgsql()
+                ? query.Where(f => EF.Functions.ILike(f.Code, pat) || EF.Functions.ILike(f.Title, pat) || EF.Functions.ILike(f.Category, pat))
+                : query.Where(f => EF.Functions.Like(f.Code, pat) || EF.Functions.Like(f.Title, pat) || EF.Functions.Like(f.Category, pat));
         }
         var forms = await query.OrderByDescending(f => f.Id).ToListAsync();
         var subCounts = await db.FormSubmissions.Where(s => s.OrgId == Org)
@@ -385,7 +387,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
-            query = query.Where(s => EF.Functions.Like(s.SubmissionCode, pat) || EF.Functions.Like(s.SubmitterName, pat) || (s.SubmitterEmail != null && EF.Functions.Like(s.SubmitterEmail, pat)));
+            query = db.Database.IsNpgsql()
+                ? query.Where(s => EF.Functions.ILike(s.SubmissionCode, pat) || EF.Functions.ILike(s.SubmitterName, pat) || (s.SubmitterEmail != null && EF.Functions.ILike(s.SubmitterEmail, pat)))
+                : query.Where(s => EF.Functions.Like(s.SubmissionCode, pat) || EF.Functions.Like(s.SubmitterName, pat) || (s.SubmitterEmail != null && EF.Functions.Like(s.SubmitterEmail, pat)));
         }
 
         var subs = await query.OrderByDescending(s => s.Id).Take(200).ToListAsync();
