@@ -7,8 +7,10 @@ using Microsoft.IdentityModel.Tokens;
 using MiniForm.Data;
 using MiniForm.Models;
 using MiniForm.Services;
+using QuestPDF.Infrastructure;
 using Serilog;
 
+QuestPDF.Settings.License = LicenseType.Community;
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 FleetObs.ConfigureLogger("miniform");
@@ -26,6 +28,7 @@ builder.Services.AddDbContext<AppDbContext>(o =>
 });
 builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IFormService, FormService>();
+builder.Services.AddScoped<IFormExportService, FormExportService>();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
@@ -243,6 +246,29 @@ app.MapGet("/api/forms/{id:long}/export-csv", async (long id, IFormService svc) 
 {
     var exp = await svc.ExportFormCsvAsync(id);
     return exp is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.File(exp.Value.Content, "text/csv; charset=utf-8", exp.Value.FileName);
+}).RequireAuthorization();
+
+// ===== Xuất Excel (.xlsx) & In Báo cáo / Phiếu PDF =====
+app.MapGet("/api/v1/export/forms.xlsx", async (IFormExportService exp, CancellationToken ct) =>
+{
+    var file = await exp.ExportFormsExcelAsync(ct);
+    return Results.File(file.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", file.FileName);
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/forms/{id:long}/summary.pdf", async (long id, IFormExportService exp, CancellationToken ct) =>
+{
+    var file = await exp.ExportFormSummaryPdfAsync(id, ct);
+    return file is null
+        ? Results.NotFound(new { error = "Không thấy biểu mẫu." })
+        : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/export/submissions/{id:long}/form.pdf", async (long id, IFormExportService exp, CancellationToken ct) =>
+{
+    var file = await exp.ExportSubmissionPdfAsync(id, ct);
+    return file is null
+        ? Results.NotFound(new { error = "Không thấy hồ sơ." })
+        : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
 }).RequireAuthorization();
 
 // Public Form Endpoints (AllowAnonymous cho người nộp bên ngoài)

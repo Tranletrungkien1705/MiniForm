@@ -225,6 +225,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
     globe: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/></svg>',
     search: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
     external: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+    excel: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13h8"/><path d="M8 17h8"/><path d="M10 9H8"/></svg>',
+    pdf: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>',
     chevLeft: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>',
     chevRight: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>'
   };
@@ -286,6 +288,44 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
   function setFlash(ok, text) {
     state.flash = { ok, text }; render();
     setTimeout(() => { if (state.flash?.text === text) { state.flash = null; render(); } }, 4500);
+  }
+
+  async function downloadExport(url, fallbackName, openNewTab = false) {
+    try {
+      const headers = {};
+      if (state.apiKey) headers['X-Api-Key'] = state.apiKey;
+      const res = await fetch(url, { credentials: 'same-origin', headers });
+      if (res.status === 401) {
+        state.whoami = null;
+        state.authForm.error = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+        state.authModal = true;
+        render();
+        return;
+      }
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        let msg = `Lỗi xuất tệp (${res.status})`;
+        try { msg = JSON.parse(txt)?.error || msg; } catch {}
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      if (openNewTab) {
+        const win = window.open(blobUrl, '_blank', 'noopener');
+        if (!win) {
+          const a = document.createElement('a'); a.href = blobUrl; a.download = fallbackName; document.body.appendChild(a); a.click(); a.remove();
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+      } else {
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = fallbackName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+      }
+    } catch (e) { setFlash(false, e.message); }
   }
 
   async function apiFetch(path, opts = {}) {
@@ -480,6 +520,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
         <div class="toolbar">
           <div><h1>Tổng quan Biểu mẫu Động & Phôi Ấn chỉ</h1><div class="muted">Theo dõi vòng đời biểu mẫu từ thiết kế, xuất bản công khai, phê duyệt hồ sơ tới quản lý dải số.</div></div>
           <div class="sp"></div>
+          <button type="button" class="btn ghost sm" data-export-excel>${ICONS.excel}<span>Xuất Excel (.xlsx)</span></button>
+          <button type="button" class="btn ghost sm" data-export-summary-pdf>${ICONS.pdf}<span>In / Tải PDF</span></button>
           <button type="button" class="btn ghost sm" data-nav="builder">+ Thiết kế Biểu mẫu</button>
           <button type="button" class="btn sm" data-nav="submissions">Duyệt Hồ sơ (${d.pendingSubmissions})</button>
         </div>
@@ -507,21 +549,24 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
       const rows = state.data.forms || [];
       return `
         <div class="toolbar">
-          <div><h1>Danh sách Biểu mẫu Động</h1><div class="muted">Nhấp vào một biểu mẫu để xem cấu trúc trường, phát hành (Publish), mở link công khai hoặc xuất CSV.</div></div>
+          <div><h1>Danh sách Biểu mẫu Động</h1><div class="muted">Nhấp vào một biểu mẫu để xem cấu trúc trường, phát hành (Publish), mở link công khai hoặc xuất Excel/PDF.</div></div>
           <div class="sp"></div>
           <select style="max-width:150px" data-filter="formStatus"><option value="">— Trạng thái —</option><option value="Published" ${state.filters.formStatus === 'Published' ? 'selected' : ''}>Published</option><option value="Draft" ${state.filters.formStatus === 'Draft' ? 'selected' : ''}>Draft</option><option value="Archived" ${state.filters.formStatus === 'Archived' ? 'selected' : ''}>Archived</option></select>
           <input style="max-width:210px" placeholder="Tìm mã / tiêu đề…" value="${esc(state.filters.formQ)}" data-filter="formQ">
+          <button type="button" class="btn ghost sm" data-export-excel>${ICONS.excel}<span>Xuất Excel (.xlsx)</span></button>
+          <button type="button" class="btn ghost sm" data-export-summary-pdf>${ICONS.pdf}<span>In / Tải PDF</span></button>
           <button type="button" class="btn" data-nav="builder">+ Tạo Biểu mẫu</button>
         </div>
         <div class="card" style="padding:0"><div class="table-wrap"><table>
-          <thead><tr><th>Mã</th><th>Tiêu đề biểu mẫu</th><th>Danh mục</th><th>Slug công khai</th><th class="right">Trường</th><th class="right">Hồ sơ</th><th>Trạng thái</th></tr></thead>
+          <thead><tr><th>Mã</th><th>Tiêu đề biểu mẫu</th><th>Danh mục</th><th>Slug công khai</th><th class="right">Trường</th><th class="right">Hồ sơ</th><th>Trạng thái</th><th class="right">Xuất</th></tr></thead>
           <tbody>${rows.map(f => `<tr class="clickable" data-form-row="${f.id}">
             <td><span class="detail-code-pill">${esc(f.code)}</span></td><td><b>${esc(f.title)}</b></td>
             <td><span class="badge info">${esc(f.category)}</span></td><td class="mono">${esc(f.publicSlug)}</td>
             <td class="right tnum">${f.fieldCount}</td><td class="right tnum"><b>${f.submissionsCount}</b> ${f.pendingCount ? `<span class="badge warning">${f.pendingCount} chờ</span>` : ''}</td>
             <td>${statusBadge(f.status)}</td>
+            <td class="right"><button type="button" class="btn xs ghost" data-form-pdf="${f.id}" data-code="${esc(f.code)}">${ICONS.pdf}<span>In PDF</span></button></td>
           </tr>`).join('')}
-          ${rows.length === 0 ? '<tr><td colspan="7" class="muted center" style="padding:24px">Chưa có biểu mẫu.</td></tr>' : ''}
+          ${rows.length === 0 ? '<tr><td colspan="8" class="muted center" style="padding:24px">Chưa có biểu mẫu.</td></tr>' : ''}
           </tbody></table></div></div>`;
     }
 
@@ -578,14 +623,16 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
           <select style="max-width:140px" data-filter="subStatus"><option value="">— Trạng thái —</option>${['Pending','Approved','Rejected'].map(s => `<option value="${s}" ${state.filters.subStatus === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
           <input style="max-width:200px" placeholder="Tìm mã / người nộp…" value="${esc(state.filters.subQ)}" data-filter="subQ">
           <button type="button" class="btn ghost sm" id="btn-sub-filter">Lọc</button>
+          <button type="button" class="btn ghost sm" data-export-excel>${ICONS.excel}<span>Xuất Excel (.xlsx)</span></button>
+          <button type="button" class="btn ghost sm" data-export-summary-pdf>${ICONS.pdf}<span>In / Tải PDF</span></button>
         </div>
         <div class="card" style="padding:0"><div class="table-wrap"><table>
-          <thead><tr><th>Mã hồ sơ</th><th>Biểu mẫu</th><th>Người nộp</th><th>Email</th><th>Thời gian nộp</th><th>Trạng thái</th><th></th></tr></thead>
+          <thead><tr><th>Mã hồ sơ</th><th>Biểu mẫu</th><th>Người nộp</th><th>Email</th><th>Thời gian nộp</th><th>Trạng thái</th><th class="right">In phiếu</th></tr></thead>
           <tbody>${rows.map(s => `<tr class="clickable" data-sub-row="${s.id}">
             <td class="mono"><b>${esc(s.submissionCode)}</b></td><td><b>${esc(s.formTitle)}</b></td>
             <td>${esc(s.submitterName)}</td><td class="mono">${esc(s.submitterEmail || '—')}</td>
             <td class="mono">${esc(fmtTime(s.submittedAt))}</td><td>${statusBadge(s.status)}</td>
-            <td class="right"><span class="muted">Chi tiết →</span></td>
+            <td class="right"><button type="button" class="btn xs ghost" data-sub-pdf="${s.id}" data-code="${esc(s.submissionCode)}">${ICONS.pdf}<span>In PDF</span></button></td>
           </tr>`).join('')}
           ${rows.length === 0 ? '<tr><td colspan="7" class="muted center" style="padding:24px">Chưa có hồ sơ phù hợp.</td></tr>' : ''}
           </tbody></table></div></div>`;
@@ -636,6 +683,7 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${f.status !== 'Published' ? `<button type="button" class="btn success sm" id="dr-publish-form" data-id="${f.id}">Phát hành (Publish)</button>` : `<button type="button" class="btn ghost sm" id="dr-open-public" data-slug="${esc(f.publicSlug)}">Mở Form Công khai ↗</button>`}
           <button type="button" class="btn ghost sm" id="dr-export-csv" data-id="${f.id}" data-code="${esc(f.code)}">Xuất CSV</button>
+          <button type="button" class="btn sm" id="dr-export-pdf" data-id="${f.id}" data-code="${esc(f.code)}">${ICONS.pdf}<span>In PDF tổng hợp</span></button>
         </div>
         <button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
     } else if (dr.type === 'submission') {
@@ -661,8 +709,8 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
         ${s.status === 'Pending' ? `<div class="detail-section" style="padding:12px 14px"><label>Ghi chú phê duyệt / lý do từ chối</label><input id="dr-review-note" placeholder="Nhập ghi chú xử lý hồ sơ…"></div>`
           : `<div class="detail-section"><div class="detail-section-head">Kết quả xử lý</div><div class="detail-kv-grid"><div class="detail-kv"><div class="detail-kv-label">Người duyệt</div><div class="detail-kv-val mono">${esc(s.reviewer || '—')}</div></div><div class="detail-kv"><div class="detail-kv-label">Thời gian</div><div class="detail-kv-val">${esc(fmtTime(s.reviewedAt))}</div></div><div class="detail-kv full"><div class="detail-kv-label">Ghi chú</div><div class="detail-kv-val">${esc(s.reviewNote || '—')}</div></div></div></div>`}`;
       foot = s.status === 'Pending'
-        ? `<div style="display:flex;gap:8px"><button type="button" class="btn danger sm" id="dr-reject-sub" data-id="${s.id}">Từ chối</button><button type="button" class="btn success sm" id="dr-approve-sub" data-id="${s.id}">Phê duyệt hồ sơ</button></div><button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`
-        : `<button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
+        ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn danger sm" id="dr-reject-sub" data-id="${s.id}">Từ chối</button><button type="button" class="btn success sm" id="dr-approve-sub" data-id="${s.id}">Phê duyệt hồ sơ</button><button type="button" class="btn ghost sm" id="dr-sub-pdf" data-id="${s.id}" data-code="${esc(s.submissionCode)}">${ICONS.pdf}<span>In PDF</span></button></div><button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`
+        : `<div style="display:flex;gap:8px"><button type="button" class="btn sm" id="dr-sub-pdf" data-id="${s.id}" data-code="${esc(s.submissionCode)}">${ICONS.pdf}<span>In PDF</span></button></div><button type="button" class="btn gray sm" data-close-drawer>Đóng</button>`;
     } else if (dr.type === 'template') {
       const r = dr.data;
       head = `<div><span class="detail-code-pill">${esc(r.symbol)}</span><h2 class="detail-drawer-title">Mẫu số ${esc(r.templateNo)}</h2><div class="detail-drawer-subtitle">Dải ${r.fromNo} → ${r.toNo} · Còn lại ${r.remaining}/${r.total} số</div></div>`;
@@ -835,6 +883,32 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
     document.querySelectorAll('[data-sub-row]').forEach(el => el.onclick = () => openSubmissionDrawer(el.dataset.subRow));
     document.querySelectorAll('[data-tpl-row]').forEach(el => el.onclick = () => openTemplateDrawer(el.dataset.tplRow));
 
+    document.querySelectorAll('[data-export-excel]').forEach(el => el.onclick = () => {
+      downloadExport('/api/v1/export/forms.xlsx', 'miniform-bieu-mau.xlsx', false);
+    });
+    document.querySelectorAll('[data-export-summary-pdf]').forEach(el => el.onclick = async () => {
+      let formId = state.filters.subFormId || (state.data.forms?.[0]?.id) || (state.data.dashboard?.recentSubmissions?.[0]?.formId);
+      let code = state.data.forms?.find(f => String(f.id) === String(formId))?.code || 'summary';
+      if (!formId) {
+        try {
+          const r = await apiFetch('/api/forms');
+          state.data.forms = r.items || [];
+          formId = state.data.forms[0]?.id;
+          code = state.data.forms[0]?.code || 'summary';
+        } catch (e) { setFlash(false, e.message); return; }
+      }
+      if (!formId) { setFlash(false, 'Chưa có biểu mẫu nào để xuất PDF.'); return; }
+      downloadExport(`/api/v1/export/forms/${formId}/summary.pdf`, `${String(code).toLowerCase()}-summary.pdf`, true);
+    });
+    document.querySelectorAll('[data-form-pdf]').forEach(el => el.onclick = (e) => {
+      e.stopPropagation();
+      downloadExport(`/api/v1/export/forms/${el.dataset.formPdf}/summary.pdf`, `${String(el.dataset.code || 'form').toLowerCase()}-summary.pdf`, true);
+    });
+    document.querySelectorAll('[data-sub-pdf]').forEach(el => el.onclick = (e) => {
+      e.stopPropagation();
+      downloadExport(`/api/v1/export/submissions/${el.dataset.subPdf}/form.pdf`, `${String(el.dataset.code || 'submission').toLowerCase()}.pdf`, true);
+    });
+
     // Drawer actions
     const pubBtn = document.getElementById('dr-publish-form');
     if (pubBtn) pubBtn.onclick = async () => {
@@ -851,6 +925,14 @@ tbody tr.clickable:hover { background: var(--brand-soft); }
         const blob = await res.blob();
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${expCsv.dataset.code.toLowerCase()}-submissions.csv`; a.click();
       } catch (e) { setFlash(false, e.message); }
+    };
+    const drFormPdf = document.getElementById('dr-export-pdf');
+    if (drFormPdf) drFormPdf.onclick = () => {
+      downloadExport(`/api/v1/export/forms/${drFormPdf.dataset.id}/summary.pdf`, `${String(drFormPdf.dataset.code || 'form').toLowerCase()}-summary.pdf`, true);
+    };
+    const drSubPdf = document.getElementById('dr-sub-pdf');
+    if (drSubPdf) drSubPdf.onclick = () => {
+      downloadExport(`/api/v1/export/submissions/${drSubPdf.dataset.id}/form.pdf`, `${String(drSubPdf.dataset.code || 'submission').toLowerCase()}.pdf`, true);
     };
 
     const appSub = document.getElementById('dr-approve-sub');
