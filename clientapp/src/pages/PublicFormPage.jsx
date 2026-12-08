@@ -1,0 +1,277 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft } from 'lucide-react';
+import { apiFetch, fmtDate } from '../api';
+import DynamicFormRenderer, { validateFormFields } from '../components/DynamicFormRenderer';
+import { StatusBadge } from '../components/StatusBadge';
+
+export default function PublicFormPage({ standalone = false, notify }) {
+  const { slug: routeSlug } = useParams();
+  const navigate = useNavigate();
+  const [slugInput, setSlugInput] = useState(routeSlug || 'de-nghi-tam-ung');
+  const [form, setForm] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const [submitterName, setSubmitterName] = useState('');
+  const [submitterEmail, setSubmitterEmail] = useState('');
+  const [values, setValues] = useState({});
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [consentAccepted, setConsentAccepted] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [receipt, setReceipt] = useState(null);
+
+  // Tracking & Resubmit
+  const [trackCode, setTrackCode] = useState('');
+  const [tracked, setTracked] = useState(null);
+  const [resubmitVals, setResubmitVals] = useState({});
+
+  const loadForm = async (targetSlug) => {
+    if (!targetSlug) return;
+    setLoading(true);
+    setError('');
+    setReceipt(null);
+    try {
+      const f = await apiFetch('/api/public/forms/' + encodeURIComponent(targetSlug.trim()));
+      setForm(f);
+      setValues({});
+      setFieldErrors({});
+    } catch (e) {
+      setForm(null);
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const s = routeSlug || slugInput;
+    setSlugInput(s);
+    loadForm(s);
+  }, [routeSlug]);
+
+  const handleSubmit = async (saveAsDraft = false) => {
+    if (!form) return;
+    if (!submitterName.trim()) {
+      setError('Vui lòng nhập Họ và tên người nộp hồ sơ.');
+      return;
+    }
+    if (!saveAsDraft) {
+      const errs = validateFormFields(form.fields || [], values);
+      setFieldErrors(errs);
+      if (Object.keys(errs).length > 0) {
+        setError('Vui lòng kiểm tra lại các trường thông tin còn thiếu hoặc sai định dạng.');
+        return;
+      }
+    }
+    if (form.requirePiiConsent && !consentAccepted) {
+      setError('Vui lòng tích đồng ý xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    try {
+      const res = await apiFetch(`/api/public/forms/${encodeURIComponent(form.publicSlug)}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          submitterName,
+          submitterEmail: submitterEmail || null,
+          data: values,
+          saveAsDraft,
+          consentAccepted
+        })
+      });
+      setReceipt(res);
+      setTrackCode(res.submissionCode);
+      notify?.(true, `Đã nộp hồ sơ ${res.submissionCode} thành công!`);
+    } catch (e) {
+      setError(e.message);
+      notify?.(false, e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleTrack = async () => {
+    if (!trackCode.trim()) return;
+    try {
+      const res = await apiFetch('/api/public/submissions/track/' + encodeURIComponent(trackCode.trim()));
+      setTracked(res);
+      setResubmitVals(res.data || {});
+    } catch (e) {
+      setTracked(null);
+      notify?.(false, e.message);
+    }
+  };
+
+  const handleResubmit = async () => {
+    if (!tracked) return;
+    try {
+      await apiFetch(`/api/public/submissions/${encodeURIComponent(tracked.submissionCode)}/resubmit`, {
+        method: 'POST',
+        body: JSON.stringify({ data: resubmitVals, note: 'Người nộp đã bổ sung đầy đủ thông tin' })
+      });
+      notify?.(true, `Đã nộp bổ sung hồ sơ ${tracked.submissionCode}.`);
+      handleTrack();
+    } catch (e) {
+      notify?.(false, e.message);
+    }
+  };
+
+  return (
+    <div style={standalone ? { maxWidth: 880, margin: '28px auto', padding: '0 16px' } : undefined}>
+      {standalone && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: 'var(--brand)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800 }}>MF</div>
+            <div>
+              <strong style={{ fontSize: 15 }}>Cổng Tiếp nhận Biểu mẫu Công khai MiniForm</strong>
+              <div className="muted">Không yêu cầu đăng nhập quản trị · Bảo mật NĐ 13/2023</div>
+            </div>
+          </div>
+          <button type="button" className="btn ghost sm" onClick={() => navigate('/')}>
+            <ArrowLeft size={14} /> Về trang quản trị
+          </button>
+        </div>
+      )}
+
+      {!standalone && (
+        <div className="toolbar">
+          <div>
+            <h1 style={{ margin: 0 }}>Cổng Biểu mẫu Công khai (/f/:slug)</h1>
+            <div className="muted">Kiểm thử giao diện điền công khai, logic rẽ nhánh &amp; tra cứu hồ sơ</div>
+          </div>
+          <div className="sp" />
+          <input
+            style={{ width: 230 }}
+            value={slugInput}
+            onChange={(e) => setSlugInput(e.target.value)}
+            placeholder="Nhập slug (vd: de-nghi-tam-ung)"
+          />
+          <button type="button" className="btn sm" onClick={() => navigate(`/f/${slugInput.trim()}`)}>
+            <Globe size={14} /> Mở URL /f/:slug
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="card" style={{ borderLeft: '4px solid var(--err)', background: 'var(--err-bg)', color: 'var(--err)', fontWeight: 600 }}>
+          {error}
+        </div>
+      )}
+
+      {receipt && (
+        <div className="card" style={{ borderLeft: '5px solid var(--ok)', background: 'var(--ok-bg)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontWeight: 800, fontSize: 15 }}>
+            <CheckCircle2 size={18} /> Đã tiếp nhận hồ sơ thành công!
+          </div>
+          <div style={{ marginTop: 8, fontSize: 13 }}>
+            Mã hồ sơ: <strong className="mono">{receipt.submissionCode}</strong> · Mã tra cứu: <strong className="mono">{receipt.trackingToken}</strong> · Trạng thái: <StatusBadge status={receipt.status} />
+          </div>
+          <div className="muted" style={{ marginTop: 4 }}>
+            SHA-256 kiểm toàn vẹn: <span className="mono">{receipt.payloadSha256?.slice(0, 24)}…</span>
+          </div>
+        </div>
+      )}
+
+      <div className="card">
+        {loading ? (
+          <div>Đang tải biểu mẫu...</div>
+        ) : form ? (
+          <>
+            <div className="card-header">
+              <div>
+                <div className="mono" style={{ fontSize: 11.5, color: 'var(--brand)', fontWeight: 700 }}>{form.code} · v{form.version} · {form.category}</div>
+                <h2 style={{ margin: '2px 0' }}>{form.title}</h2>
+                {form.description && <div className="muted">{form.description}</div>}
+              </div>
+              <span className="badge ok">Published</span>
+            </div>
+
+            <div className="form-grid" style={{ marginBottom: 12 }}>
+              <div className="field-group">
+                <label>Họ và tên người nộp *</label>
+                <input value={submitterName} onChange={(e) => setSubmitterName(e.target.value)} placeholder="VD: Nguyễn Văn An" />
+              </div>
+              <div className="field-group">
+                <label>Email liên hệ (nhận thông báo tiến độ)</label>
+                <input type="email" value={submitterEmail} onChange={(e) => setSubmitterEmail(e.target.value)} placeholder="email@congty.vn" />
+              </div>
+            </div>
+
+            <DynamicFormRenderer
+              fields={form.fields || []}
+              values={values}
+              onChange={setValues}
+              errors={fieldErrors}
+              lookups={form.lookups || {}}
+            />
+
+            {form.requirePiiConsent && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 8, background: 'var(--surface-subtle)', border: '1px solid var(--border)', fontSize: 12.5, cursor: 'pointer' }}>
+                <input type="checkbox" checked={consentAccepted} onChange={(e) => setConsentAccepted(e.target.checked)} />
+                <span>Tôi đồng ý cho tổ chức xử lý dữ liệu cá nhân trong biểu mẫu này theo quy định Nghị định 13/2023/NĐ-CP.</span>
+              </label>
+            )}
+
+            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+              <button type="button" className="btn" disabled={submitting} onClick={() => handleSubmit(false)}>
+                <Send size={15} /> {submitting ? 'Đang gửi...' : 'Nộp hồ sơ chính thức'}
+              </button>
+              <button type="button" className="btn ghost" disabled={submitting} onClick={() => handleSubmit(true)}>
+                <Save size={15} /> Lưu nháp (Draft)
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="muted">Không tìm thấy biểu mẫu công khai cho slug <code>{slugInput}</code>.</div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div>
+            <h2 className="card-title">Tra cứu Tiến độ &amp; Bổ sung Hồ sơ</h2>
+            <div className="muted">Nhập mã hồ sơ (vd: SUB-2026-0004) để xem tiến độ duyệt hoặc nộp bổ sung khi bị trả sửa</div>
+          </div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input value={trackCode} onChange={(e) => setTrackCode(e.target.value)} placeholder="SUB-2026-0004" />
+            <button type="button" className="btn ghost sm" onClick={handleTrack}><Search size={14} /> Tra cứu</button>
+          </div>
+        </div>
+
+        {tracked && (
+          <div>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+              <strong className="mono">{tracked.submissionCode}</strong>
+              <span>{tracked.formTitle}</span>
+              <StatusBadge status={tracked.status} />
+            </div>
+            {tracked.reviewNote && (
+              <div style={{ padding: 10, borderRadius: 8, background: 'var(--warn-bg)', marginBottom: 12, fontSize: 12.5 }}>
+                <strong>Ghi chú thẩm định:</strong> {tracked.reviewNote}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+              {(tracked.tasks || []).map((t) => (
+                <div key={t.stepNo} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
+                  Bước {t.stepNo}: <strong>{t.stepName}</strong> · <StatusBadge status={t.status} /> · <span className="muted">{fmtDate(t.actedAt || t.dueAt)}</span>
+                </div>
+              ))}
+            </div>
+            {tracked.status === 'ReturnedForRevision' && (
+              <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
+                <strong style={{ display: 'block', marginBottom: 8 }}>Bổ sung lại thông tin &amp; Gửi duyệt tiếp</strong>
+                <DynamicFormRenderer fields={tracked.fields || []} values={resubmitVals} onChange={setResubmitVals} />
+                <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={handleResubmit}>
+                  <Send size={14} /> Nộp bổ sung ngay
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

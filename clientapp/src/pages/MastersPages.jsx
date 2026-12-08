@@ -1,0 +1,613 @@
+import React, { useEffect, useState } from 'react';
+import { Edit3, Trash2, Plus } from 'lucide-react';
+import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../api';
+import MasterDataGrid from '../components/MasterDataGrid';
+import { StatusBadge } from '../components/StatusBadge';
+
+function CrudModal({ title, onClose, onSave, saving, children }) {
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <strong>{title}</strong>
+          <button type="button" className="btn ghost xs" onClick={onClose}>Đóng</button>
+        </div>
+        <div className="modal-body">
+          {children}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
+            <button type="button" className="btn ghost sm" onClick={onClose}>Hủy</button>
+            <button type="button" className="btn sm" disabled={saving} onClick={onSave}>
+              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function FormCategoriesPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/categories?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/categories/${editing.id}` : '/api/v1/masters/categories';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu Nhóm biểu mẫu.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  const remove = async (id) => {
+    try {
+      await apiFetch(`/api/v1/masters/categories/${id}`, { method: 'DELETE' });
+      notify?.(true, 'Đã xóa nhóm biểu mẫu.');
+      load();
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Nhóm Biểu mẫu (Form Categories)"
+        subtitle="Phân nhóm biểu mẫu theo nghiệp vụ, SLA mặc định và thời hạn lưu trữ (Retention)"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ code: '', name: '', colorHex: '#4f46e5', defaultSlaHours: 24, retentionDays: 1825, sortOrder: rows.length + 1, isActive: true })}
+        onExportExcel={() => exportTableXlsx('Danh mục Nhóm Biểu mẫu', 'NhomBieuMau', ['Mã', 'Tên nhóm', 'SLA mặc định (h)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, String(r.defaultSlaHours), String(r.retentionDays), String(r.formsCount), r.isActive ? 'Hoạt động' : 'Ngưng']))}
+        onExportPdf={() => exportTablePdf('DANH MỤC NHÓM BIỂU MẪU', 'Phân loại nghiệp vụ & SLA mặc định', ['Mã', 'Tên nhóm', 'SLA (giờ)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, `${r.defaultSlaHours}h`, `${r.retentionDays}d`, String(r.formsCount), r.isActive ? 'Active' : 'Inactive']))}
+        columns={[{ label: 'Mã nhóm' }, { label: 'Tên nhóm' }, { label: 'SLA mặc định' }, { label: 'Lưu trữ' }, { label: 'Số biểu mẫu' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.code}</td>
+            <td><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: r.colorHex, marginRight: 8 }} /><strong>{r.name}</strong></td>
+            <td className="tnum">{r.defaultSlaHours} giờ</td>
+            <td className="tnum">{r.retentionDays} ngày</td>
+            <td className="tnum"><strong>{r.formsCount}</strong></td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>{' '}
+              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? 'Cập nhật Nhóm biểu mẫu' : 'Thêm Nhóm biểu mẫu'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã nhóm *</label><input value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} /></div>
+            <div className="field-group"><label>Tên nhóm *</label><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+            <div className="field-group"><label>SLA mặc định (giờ)</label><input type="number" value={editing.defaultSlaHours} onChange={(e) => setEditing({ ...editing, defaultSlaHours: Number(e.target.value) })} /></div>
+            <div className="field-group"><label>Lưu trữ (ngày)</label><input type="number" value={editing.retentionDays} onChange={(e) => setEditing({ ...editing, retentionDays: Number(e.target.value) })} /></div>
+          </div>
+          <div className="form-grid">
+            <div className="field-group"><label>Màu nhãn (Hex)</label><input type="color" value={editing.colorHex} onChange={(e) => setEditing({ ...editing, colorHex: e.target.value })} style={{ height: 36 }} /></div>
+            <div className="field-group"><label>Thứ tự</label><input type="number" value={editing.sortOrder} onChange={(e) => setEditing({ ...editing, sortOrder: Number(e.target.value) })} /></div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function OrgUnitsPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/org-units?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/org-units/${editing.id}` : '/api/v1/masters/org-units';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu Đơn vị / Phòng ban.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Phòng ban, Đơn vị & Nhóm Duyệt (Departments / Approver Groups)"
+        subtitle="Cơ cấu tổ chức, trung tâm chi phí (Cost Center), người quản lý và hạn mức ngân sách tháng"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ unitCode: '', unitName: '', unitType: 'Department', costCenterCode: '', managerEmail: '', monthlyBudgetLimitVnd: 100000000, isActive: true })}
+        onExportExcel={() => exportTableXlsx('Danh mục Phòng ban & Nhóm duyệt', 'PhongBan', ['Mã đơn vị', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng VNĐ', 'Trạng thái'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '', r.managerEmail || '', String(r.monthlyBudgetLimitVnd), r.isActive ? 'Hoạt động' : 'Ngưng']))}
+        onExportPdf={() => exportTablePdf('DANH MỤC PHÒNG BAN & NHÓM DUYỆT', 'Cơ cấu tổ chức & hạn mức ngân sách', ['Mã', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '—', r.managerEmail || '—', fmtVnd(r.monthlyBudgetLimitVnd)]), true)}
+        columns={[{ label: 'Mã đơn vị' }, { label: 'Tên phòng ban / Nhóm' }, { label: 'Loại' }, { label: 'Cost Center' }, { label: 'Email Quản lý' }, { label: 'Hạn mức tháng', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.unitCode}</td>
+            <td style={{ fontWeight: 600 }}>{r.unitName}</td>
+            <td><span className="badge info">{r.unitType}</span></td>
+            <td className="mono">{r.costCenterCode || '—'}</td>
+            <td className="mono">{r.managerEmail || '—'}</td>
+            <td className="tnum" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtVnd(r.monthlyBudgetLimitVnd)}</td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? 'Cập nhật Phòng ban / Nhóm duyệt' : 'Thêm Phòng ban / Nhóm duyệt'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã đơn vị *</label><input value={editing.unitCode} onChange={(e) => setEditing({ ...editing, unitCode: e.target.value })} /></div>
+            <div className="field-group"><label>Tên đơn vị *</label><input value={editing.unitName} onChange={(e) => setEditing({ ...editing, unitName: e.target.value })} /></div>
+            <div className="field-group">
+              <label>Loại đơn vị</label>
+              <select value={editing.unitType} onChange={(e) => setEditing({ ...editing, unitType: e.target.value })}>
+                <option value="Department">Department (Phòng ban)</option>
+                <option value="ApproverGroup">ApproverGroup (Nhóm duyệt)</option>
+                <option value="Branch">Branch (Chi nhánh)</option>
+                <option value="Warehouse">Warehouse (Kho vận)</option>
+                <option value="Showroom">Showroom</option>
+                <option value="Company">Company</option>
+              </select>
+            </div>
+            <div className="field-group"><label>Mã Cost Center</label><input value={editing.costCenterCode || ''} onChange={(e) => setEditing({ ...editing, costCenterCode: e.target.value })} /></div>
+            <div className="field-group"><label>Email Quản lý</label><input value={editing.managerEmail || ''} onChange={(e) => setEditing({ ...editing, managerEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Hạn mức tháng (VNĐ)</label><input type="number" value={editing.monthlyBudgetLimitVnd} onChange={(e) => setEditing({ ...editing, monthlyBudgetLimitVnd: Number(e.target.value) })} /></div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function WorkflowsPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/workflows?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/workflows/${editing.id}` : '/api/v1/masters/workflows';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu Quy trình Phê duyệt Đa cấp.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Quy trình Phê duyệt Đa cấp (Approval Workflow Definitions)"
+        subtitle="Thiết kế chuỗi bước duyệt Cấp 1 → Cấp 2 → CFO, chống tự duyệt (Maker != Checker) & trả bổ sung"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({
+          code: '', name: '', routingMode: 'Sequential', allowSelfApproval: false, resumeFromReturnedStep: true, isActive: true,
+          steps: [
+            { stepNo: 1, stepName: 'Cấp 1: Trưởng bộ phận duyệt', approverType: 'DeptManager', approverTarget: 'sales@minisso.dev', approvalMode: 'AnyOne', slaHours: 8, allowReturnForFix: true },
+            { stepNo: 2, stepName: 'Cấp 2: Kế toán trưởng / CFO', approverType: 'Role', approverTarget: 'ketoan@vinacore.vn', approvalMode: 'AnyOne', slaHours: 12, allowReturnForFix: true }
+          ]
+        })}
+        onExportExcel={() => exportTableXlsx('Danh mục Quy trình Phê duyệt', 'QuyTrinhDuyet', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu áp dụng', 'Chống tự duyệt', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.allowSelfApproval ? 'Cho phép' : 'Cấm tự duyệt', r.isActive ? 'Hoạt động' : 'Ngưng']))}
+        onExportPdf={() => exportTablePdf('DANH MỤC QUY TRÌNH PHÊ DUYỆT ĐA CẤP', 'Chuỗi cấp duyệt, SLA & kiểm soát Maker != Checker', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.isActive ? 'Active' : 'Inactive']))}
+        columns={[{ label: 'Mã quy trình' }, { label: 'Tên quy trình & Các bước' }, { label: 'Định tuyến' }, { label: 'Kiểm soát' }, { label: 'Biểu mẫu dùng' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.code}</td>
+            <td>
+              <div style={{ fontWeight: 700 }}>{r.name}</div>
+              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+                {(r.steps || []).map((st) => (
+                  <span key={st.stepNo} className="badge gray" style={{ fontSize: 10.5 }}>
+                    B{st.stepNo}: {st.stepName} ({st.slaHours}h)
+                  </span>
+                ))}
+              </div>
+            </td>
+            <td><span className="badge info">{r.routingMode}</span></td>
+            <td>{r.allowSelfApproval ? <span className="badge warn">Cho tự duyệt</span> : <span className="badge ok">Cấm tự duyệt</span>}</td>
+            <td className="tnum"><strong>{r.appliedFormsCount}</strong> biểu mẫu</td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa bước</button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? `Cấu hình Quy trình ${editing.code}` : 'Tạo Quy trình Phê duyệt Đa cấp'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã quy trình *</label><input value={editing.code} onChange={(e) => setEditing({ ...editing, code: e.target.value })} /></div>
+            <div className="field-group"><label>Tên quy trình *</label><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+            <div className="field-group">
+              <label>Chế độ định tuyến</label>
+              <select value={editing.routingMode} onChange={(e) => setEditing({ ...editing, routingMode: e.target.value })}>
+                <option value="Sequential">Sequential (Tuần tự từng cấp)</option>
+                <option value="Parallel">Parallel (Song song nhiều phòng)</option>
+                <option value="RuleBased">RuleBased (Theo ngưỡng &amp; điểm)</option>
+              </select>
+            </div>
+            <div className="field-group" style={{ justifyContent: 'center', paddingTop: 14 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <input type="checkbox" checked={editing.allowSelfApproval} onChange={(e) => setEditing({ ...editing, allowSelfApproval: e.target.checked })} />
+                Cho phép tự duyệt
+              </label>
+            </div>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <strong style={{ fontSize: 12.5 }}>Danh sách Bước duyệt ({(editing.steps || []).length})</strong>
+              <button
+                type="button" className="btn ghost xs"
+                onClick={() => setEditing({ ...editing, steps: [...(editing.steps || []), { stepNo: (editing.steps?.length || 0) + 1, stepName: 'Bước duyệt mới', approverType: 'Role', approverTarget: 'admin@minisso.dev', slaHours: 12 }] })}
+              >
+                <Plus size={12} /> Thêm bước
+              </button>
+            </div>
+            {(editing.steps || []).map((st, idx) => (
+              <div key={idx} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', marginBottom: 6, background: 'var(--surface-subtle)' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1.2fr 0.6fr auto', gap: 6, alignItems: 'center' }}>
+                  <input value={st.stepName} onChange={(e) => {
+                    const copy = [...editing.steps]; copy[idx] = { ...st, stepName: e.target.value }; setEditing({ ...editing, steps: copy });
+                  }} placeholder="Tên bước" />
+                  <input value={st.approverTarget} onChange={(e) => {
+                    const copy = [...editing.steps]; copy[idx] = { ...st, approverTarget: e.target.value }; setEditing({ ...editing, steps: copy });
+                  }} placeholder="Email/Role duyệt" />
+                  <input type="number" value={st.slaHours} onChange={(e) => {
+                    const copy = [...editing.steps]; copy[idx] = { ...st, slaHours: Number(e.target.value) }; setEditing({ ...editing, steps: copy });
+                  }} title="SLA (giờ)" />
+                  <button type="button" className="btn danger xs" disabled={editing.steps.length <= 1} onClick={() => {
+                    const copy = editing.steps.filter((_, i) => i !== idx).map((x, i) => ({ ...x, stepNo: i + 1 }));
+                    setEditing({ ...editing, steps: copy });
+                  }}><Trash2 size={12} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function SlaPoliciesPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/sla-policies?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/sla-policies/${editing.id}` : '/api/v1/masters/sla-policies';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu Chính sách SLA.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Chính sách SLA & Leo thang Tự động (SLA Policies)"
+        subtitle="Ngưỡng phản hồi đầu tiên, hạn phê duyệt tối đa, cảnh báo 75% và leo thang 100%"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ policyCode: '', name: '', priority: 'Normal', targetResponseHours: 4, targetApprovalHours: 24, warnAtPercent: 75, escalateAtPercent: 100, escalateToRole: 'SystemTenantAdmin', autoActionOnBreach: 'Escalate', isActive: true })}
+        onExportExcel={() => exportTableXlsx('Danh mục Chính sách SLA', 'ChinhSachSLA', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi (h)', 'Duyệt (h)', 'Cảnh báo %', 'Leo thang tới', 'Trạng thái'], rows.map((r) => [r.policyCode, r.name, r.priority, String(r.targetResponseHours), String(r.targetApprovalHours), `${r.warnAtPercent}%`, r.escalateToRole, r.isActive ? 'Active' : 'Inactive']))}
+        onExportPdf={() => exportTablePdf('DANH MỤC CHÍNH SÁCH SLA & LEO THANG', 'Cam kết thời gian xử lý hồ sơ theo mức độ ưu tiên', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi', 'Hạn duyệt', 'Leo thang tới'], rows.map((r) => [r.policyCode, r.name, r.priority, `${r.targetResponseHours}h`, `${r.targetApprovalHours}h`, r.escalateToRole]))}
+        columns={[{ label: 'Mã SLA' }, { label: 'Tên chính sách' }, { label: 'Mức ưu tiên' }, { label: 'Phản hồi' }, { label: 'Hạn duyệt' }, { label: 'Leo thang tới' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.policyCode}</td>
+            <td style={{ fontWeight: 600 }}>{r.name}</td>
+            <td><span className={`badge ${r.priority === 'Critical' ? 'err' : r.priority === 'High' ? 'warn' : 'info'}`}>{r.priority}</span></td>
+            <td className="tnum">{r.targetResponseHours} giờ</td>
+            <td className="tnum"><strong>{r.targetApprovalHours} giờ</strong></td>
+            <td className="mono">{r.escalateToRole} ({r.autoActionOnBreach})</td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? 'Cập nhật Chính sách SLA' : 'Thêm Chính sách SLA'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã SLA *</label><input value={editing.policyCode} onChange={(e) => setEditing({ ...editing, policyCode: e.target.value })} /></div>
+            <div className="field-group"><label>Tên chính sách *</label><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+            <div className="field-group">
+              <label>Ưu tiên</label>
+              <select value={editing.priority} onChange={(e) => setEditing({ ...editing, priority: e.target.value })}>
+                <option value="Critical">Critical</option><option value="High">High</option><option value="Normal">Normal</option><option value="Low">Low</option>
+              </select>
+            </div>
+            <div className="field-group"><label>Vai trò nhận leo thang</label><input value={editing.escalateToRole} onChange={(e) => setEditing({ ...editing, escalateToRole: e.target.value })} /></div>
+            <div className="field-group"><label>Hạn phản hồi (giờ)</label><input type="number" value={editing.targetResponseHours} onChange={(e) => setEditing({ ...editing, targetResponseHours: Number(e.target.value) })} /></div>
+            <div className="field-group"><label>Hạn phê duyệt (giờ)</label><input type="number" value={editing.targetApprovalHours} onChange={(e) => setEditing({ ...editing, targetApprovalHours: Number(e.target.value) })} /></div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function OrganizationsPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/organizations?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/organizations/${editing.id}` : '/api/v1/masters/organizations';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu thông tin Tổ chức.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Tổ chức & Tenant (Organizations)"
+        subtitle="Quản trị đơn vị sử dụng, mã số thuế, gói dịch vụ, hạn mức hồ sơ tháng và API Key đã che"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ orgCode: '', name: '', taxCode: '', planTier: 'Enterprise', monthlySubQuota: 10000, isActive: true })}
+        onExportExcel={() => exportTableXlsx('Danh mục Tổ chức', 'ToChuc', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Active' : 'Inactive']))}
+        onExportPdf={() => exportTablePdf('DANH MỤC TỔ CHỨC & TENANT', 'Thông tin gói dịch vụ và sản lượng sử dụng', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Biểu mẫu', 'Hồ sơ'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '—', r.planTier, String(r.activeFormsCount), String(r.submissionsCount)]))}
+        columns={[{ label: 'Mã Tổ chức' }, { label: 'Tên Tổ chức' }, { label: 'Mã số thuế' }, { label: 'Gói / Quota' }, { label: 'API Key' }, { label: 'Sử dụng' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.orgCode} {r.current && <span className="badge ok">Hiện tại</span>}</td>
+            <td style={{ fontWeight: 600 }}>{r.name}</td>
+            <td className="mono">{r.taxCode || '—'}</td>
+            <td><span className="badge info">{r.planTier}</span> <span className="muted tnum">{r.monthlySubQuota.toLocaleString('vi-VN')}/tháng</span></td>
+            <td className="mono muted">{r.apiKeyMasked}</td>
+            <td className="tnum">{r.activeFormsCount} BM · {r.submissionsCount} HS</td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? 'Cập nhật Tổ chức' : 'Đăng ký Tổ chức mới'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã Tổ chức</label><input value={editing.orgCode} onChange={(e) => setEditing({ ...editing, orgCode: e.target.value })} /></div>
+            <div className="field-group"><label>Tên Tổ chức *</label><input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></div>
+            <div className="field-group"><label>Mã số thuế</label><input value={editing.taxCode || ''} onChange={(e) => setEditing({ ...editing, taxCode: e.target.value })} /></div>
+            <div className="field-group">
+              <label>Gói dịch vụ</label>
+              <select value={editing.planTier} onChange={(e) => setEditing({ ...editing, planTier: e.target.value })}>
+                <option value="Enterprise">Enterprise</option><option value="Business">Business</option><option value="Standard">Standard</option>
+              </select>
+            </div>
+            <div className="field-group"><label>Quota hồ sơ / tháng</label><input type="number" value={editing.monthlySubQuota} onChange={(e) => setEditing({ ...editing, monthlySubQuota: Number(e.target.value) })} /></div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function LookupsPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [addingFor, setAddingFor] = useState(null);
+  const [itemForm, setItemForm] = useState({ itemCode: '', label: '', extraValue: '' });
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/lookups?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const addItem = async () => {
+    try {
+      await apiFetch(`/api/v1/masters/lookups/${addingFor.code}/items`, { method: 'POST', body: JSON.stringify(itemForm) });
+      notify?.(true, `Đã thêm mục vào từ điển ${addingFor.code}.`);
+      setAddingFor(null);
+      setItemForm({ itemCode: '', label: '', extraValue: '' });
+      load();
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Từ điển Dữ liệu Dùng chung (Lookup Datasets)"
+        subtitle="Danh mục chuẩn hóa cho Showroom, Kho hàng, Trung tâm chi phí — liên kết động vào trường lookup_master"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onExportExcel={() => exportTableXlsx('Từ điển Dữ liệu Lookup', 'Lookup', ['Mã bảng', 'Tên bảng', 'Nguồn', 'Số mục', 'Chi tiết'], rows.map((r) => [r.code, r.name, r.sourceType, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]))}
+        onExportPdf={() => exportTablePdf('TỪ ĐIỂN DỮ LIỆU DÙNG CHUNG', 'Danh mục chuẩn liên kết trường lookup_master', ['Mã bảng', 'Tên từ điển', 'Số mục', 'Các giá trị'], rows.map((r) => [r.code, r.name, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]))}
+        columns={[{ label: 'Mã từ điển' }, { label: 'Tên từ điển' }, { label: 'Nguồn' }, { label: 'Các mục dữ liệu' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.code}</td>
+            <td style={{ fontWeight: 600 }}>{r.name}</td>
+            <td><span className="badge info">{r.sourceType}</span></td>
+            <td>
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                {(r.items || []).map((it) => (
+                  <span key={it.id} className="badge gray">{it.itemCode}: {it.label}</span>
+                ))}
+              </div>
+            </td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setAddingFor(r)}><Plus size={12} /> Thêm mục</button>
+            </td>
+          </tr>
+        )}
+      />
+      {addingFor && (
+        <CrudModal title={`Thêm giá trị vào ${addingFor.code}`} onClose={() => setAddingFor(null)} onSave={addItem}>
+          <div className="field-group"><label>Mã mục *</label><input value={itemForm.itemCode} onChange={(e) => setItemForm({ ...itemForm, itemCode: e.target.value })} /></div>
+          <div className="field-group"><label>Nhãn hiển thị *</label><input value={itemForm.label} onChange={(e) => setItemForm({ ...itemForm, label: e.target.value })} /></div>
+          <div className="field-group"><label>Giá trị phụ (Khu vực / Hạn mức)</label><input value={itemForm.extraValue} onChange={(e) => setItemForm({ ...itemForm, extraValue: e.target.value })} /></div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function DelegationsPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/delegations?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/delegations/${editing.id}` : '/api/v1/masters/delegations';
+      await apiFetch(url, { method: editing.id ? 'PUT' : 'POST', body: JSON.stringify(editing) });
+      notify?.(true, 'Đã lưu Ủy quyền Phê duyệt.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Danh mục Ủy quyền Phê duyệt (Approval Delegations)"
+        subtitle="Ủy quyền duyệt hồ sơ tạm thời khi nghỉ phép/công tác kèm trần hạn mức"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ delegationCode: '', delegatorEmail: '', delegateeEmail: '', scope: 'All', maxLimitVnd: 50000000, validFrom: new Date().toISOString().slice(0, 16), validTo: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16), reason: '', status: 'Active' })}
+        onExportExcel={() => exportTableXlsx('Danh mục Ủy quyền', 'UyQuyen', ['Mã', 'Người ủy quyền', 'Người nhận', 'Phạm vi', 'Trần hạn mức', 'Từ ngày', 'Đến ngày', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, r.scope, String(r.maxLimitVnd), fmtDate(r.validFrom), fmtDate(r.validTo), r.status]))}
+        onExportPdf={() => exportTablePdf('DANH MỤC ỦY QUYỀN PHÊ DUYỆT', 'Theo dõi thời hạn và trần phê duyệt ủy quyền', ['Mã', 'Người ủy quyền', 'Người nhận', 'Trần VNĐ', 'Hiệu lực đến', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, fmtVnd(r.maxLimitVnd), fmtDate(r.validTo), r.status]))}
+        columns={[{ label: 'Mã UQ' }, { label: 'Người ủy quyền' }, { label: 'Người nhận ủy quyền' }, { label: 'Trần hạn mức' }, { label: 'Hiệu lực' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700 }}>{r.delegationCode}</td>
+            <td className="mono">{r.delegatorEmail}</td>
+            <td className="mono">{r.delegateeEmail}</td>
+            <td className="tnum">{fmtVnd(r.maxLimitVnd)}</td>
+            <td className="muted" style={{ fontSize: 12 }}>{fmtDate(r.validFrom)} → {fmtDate(r.validTo)}</td>
+            <td><StatusBadge status={r.status} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title="Thông tin Ủy quyền Phê duyệt" onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Email người ủy quyền *</label><input value={editing.delegatorEmail} onChange={(e) => setEditing({ ...editing, delegatorEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Email người nhận *</label><input value={editing.delegateeEmail} onChange={(e) => setEditing({ ...editing, delegateeEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Trần hạn mức (VNĐ)</label><input type="number" value={editing.maxLimitVnd} onChange={(e) => setEditing({ ...editing, maxLimitVnd: Number(e.target.value) })} /></div>
+            <div className="field-group">
+              <label>Trạng thái</label>
+              <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
+                <option value="Active">Active</option><option value="Scheduled">Scheduled</option><option value="Revoked">Revoked</option>
+              </select>
+            </div>
+          </div>
+          <div className="field-group"><label>Lý do ủy quyền</label><input value={editing.reason || ''} onChange={(e) => setEditing({ ...editing, reason: e.target.value })} /></div>
+        </CrudModal>
+      )}
+    </>
+  );
+}

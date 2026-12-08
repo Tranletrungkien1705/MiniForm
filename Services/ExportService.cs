@@ -3,73 +3,47 @@ using ClosedXML.Excel;
 using Microsoft.EntityFrameworkCore;
 using MiniForm.Data;
 using MiniForm.Models;
-using QuestPDF.Fluent;
-using QuestPDF.Helpers;
-using QuestPDF.Infrastructure;
 
 namespace MiniForm.Services;
+
+public sealed record TableExportDto(string? Title, string? Subtitle, string? SheetName, List<string>? Columns, List<List<string?>>? Rows, bool? Landscape = null);
 
 public interface IFormExportService
 {
     Task<(string FileName, byte[] Content)> ExportFormsExcelAsync(CancellationToken ct = default);
     Task<(string FileName, byte[] Content)?> ExportFormSummaryPdfAsync(long formId, CancellationToken ct = default);
     Task<(string FileName, byte[] Content)?> ExportSubmissionPdfAsync(long submissionId, CancellationToken ct = default);
+    Task<(string FileName, byte[] Content)> ExportBiOverviewPdfAsync(CancellationToken ct = default);
+    (string FileName, byte[] Content) ExportTableExcel(TableExportDto dto);
+    (string FileName, byte[] Content) ExportTablePdf(TableExportDto dto);
 }
 
 public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : IFormExportService
 {
-    private static readonly string PdfFont = OperatingSystem.IsLinux() ? "DejaVu Sans" : "Arial";
     private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
-
-    private static readonly Color BrandTeal = Color.FromHex("#0F766E");
-    private static readonly Color SlateDark = Color.FromHex("#0F172A");
-    private static readonly Color SlateMuted = Color.FromHex("#475569");
-    private static readonly Color BorderLight = Color.FromHex("#CBD5E1");
-    private static readonly Color SurfaceAlt = Color.FromHex("#F8FAFC");
-    private static readonly Color OkColor = Color.FromHex("#059669");
-    private static readonly Color WarnColor = Color.FromHex("#D97706");
-    private static readonly Color ErrColor = Color.FromHex("#DC2626");
+    private Guid Org => tenant.OrgId;
 
     static FormExportService()
     {
-        QuestPDF.Settings.License = LicenseType.Community;
+        MiniFormPdfWriter.EnsureFontResolver();
     }
-
-    private Guid Org => tenant.OrgId;
 
     public async Task<(string FileName, byte[] Content)> ExportFormsExcelAsync(CancellationToken ct = default)
     {
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org)
-            .OrderByDescending(f => f.Id)
-            .ToListAsync(ct);
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org)
-            .OrderByDescending(s => s.Id)
-            .ToListAsync(ct);
-
+        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
+        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
         var formById = forms.ToDictionary(f => f.Id);
 
         using var wb = new XLWorkbook();
 
-        // Sheet 1: Danh sách Biểu mẫu
         var wsForms = wb.Worksheets.Add("Danh sách Biểu mẫu");
         var formHeaders = new (string Title, double Width)[]
         {
-            ("STT", 7),
-            ("Mã biểu mẫu", 18),
-            ("Tiêu đề biểu mẫu", 36),
-            ("Danh mục", 18),
-            ("Slug công khai", 24),
-            ("Phiên bản", 12),
-            ("Trạng thái", 14),
-            ("Số trường", 12),
-            ("Tổng phiếu nộp", 16),
-            ("Chờ duyệt", 13),
-            ("Đã duyệt", 13),
-            ("Từ chối", 12),
-            ("Người tạo", 24),
-            ("Ngày phát hành", 20),
-            ("Ngày tạo", 20)
+            ("STT", 7), ("Mã biểu mẫu", 18), ("Tiêu đề biểu mẫu", 36), ("Danh mục", 18),
+            ("Slug công khai", 24), ("Phiên bản", 12), ("Trạng thái", 14), ("Số trường", 12),
+            ("Tổng phiếu nộp", 16), ("Đang chờ duyệt", 15), ("Đã duyệt", 13), ("Từ chối", 12),
+            ("Người tạo", 24), ("Ngày phát hành", 20), ("Ngày tạo", 20)
         };
         StyleHeaderRow(wsForms, formHeaders);
 
@@ -89,7 +63,7 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
             wsForms.Cell(row, 7).Value = f.Status;
             wsForms.Cell(row, 8).Value = fields.Count;
             wsForms.Cell(row, 9).Value = fSubs.Count;
-            wsForms.Cell(row, 10).Value = fSubs.Count(s => s.Status == "Pending");
+            wsForms.Cell(row, 10).Value = fSubs.Count(s => IsActivePendingStatus(s.Status));
             wsForms.Cell(row, 11).Value = fSubs.Count(s => s.Status == "Approved");
             wsForms.Cell(row, 12).Value = fSubs.Count(s => s.Status == "Rejected");
             wsForms.Cell(row, 13).Value = f.CreatedBy;
@@ -101,22 +75,13 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         }
         wsForms.Range(1, 1, Math.Max(1, forms.Count + 1), formHeaders.Length).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
 
-        // Sheet 2: Toàn bộ Phiếu nộp (Submissions)
         var wsSubs = wb.Worksheets.Add("Phiếu nộp Submissions");
         var subHeaders = new (string Title, double Width)[]
         {
-            ("STT", 7),
-            ("Mã hồ sơ", 20),
-            ("Mã biểu mẫu", 18),
-            ("Tên biểu mẫu", 34),
-            ("Người nộp", 24),
-            ("Email người nộp", 26),
-            ("Trạng thái", 14),
-            ("Thời gian nộp", 20),
-            ("Người duyệt", 22),
-            ("Thời gian duyệt", 20),
-            ("Ghi chú xử lý", 30),
-            ("Dữ liệu kê khai", 54)
+            ("STT", 7), ("Mã hồ sơ", 20), ("Mã biểu mẫu", 18), ("Tên biểu mẫu", 34),
+            ("Người nộp", 24), ("Email người nộp", 26), ("Trạng thái", 18), ("Bước duyệt", 12),
+            ("Giá trị (VNĐ)", 16), ("Thời gian nộp", 20), ("Người duyệt", 22), ("Thời gian duyệt", 20),
+            ("Ghi chú xử lý", 30), ("Dữ liệu kê khai", 54)
         };
         StyleHeaderRow(wsSubs, subHeaders);
 
@@ -136,30 +101,32 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
             wsSubs.Cell(row, 5).Value = s.SubmitterName;
             wsSubs.Cell(row, 6).Value = s.SubmitterEmail ?? "—";
             wsSubs.Cell(row, 7).Value = s.Status;
-            wsSubs.Cell(row, 8).Value = s.SubmittedAt.ToString("yyyy-MM-dd HH:mm");
-            wsSubs.Cell(row, 9).Value = s.Reviewer ?? "—";
-            wsSubs.Cell(row, 10).Value = s.ReviewedAt?.ToString("yyyy-MM-dd HH:mm") ?? "—";
-            wsSubs.Cell(row, 11).Value = s.ReviewNote ?? "—";
-            wsSubs.Cell(row, 12).Value = summaryText;
-            wsSubs.Cell(row, 12).Style.Alignment.WrapText = true;
+            wsSubs.Cell(row, 8).Value = $"{s.CurrentStepNo}/{Math.Max(1, s.TotalSteps)}";
+            wsSubs.Cell(row, 9).Value = s.NormalizedAmountVnd.HasValue ? (double)s.NormalizedAmountVnd.Value : 0;
+            wsSubs.Cell(row, 9).Style.NumberFormat.Format = "#,##0";
+            wsSubs.Cell(row, 10).Value = s.SubmittedAt.ToString("yyyy-MM-dd HH:mm");
+            wsSubs.Cell(row, 11).Value = s.Reviewer ?? "—";
+            wsSubs.Cell(row, 12).Value = s.ReviewedAt?.ToString("yyyy-MM-dd HH:mm") ?? "—";
+            wsSubs.Cell(row, 13).Value = s.ReviewNote ?? "—";
+            wsSubs.Cell(row, 14).Value = summaryText;
+            wsSubs.Cell(row, 14).Style.Alignment.WrapText = true;
 
             if (i % 2 == 1)
                 wsSubs.Range(row, 1, row, subHeaders.Length).Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
         }
         wsSubs.Range(1, 1, Math.Max(1, subs.Count + 1), subHeaders.Length).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
 
-        // Sheet 3: Tổng hợp theo Tổ chức
         var wsMeta = wb.Worksheets.Add("Thông tin Xuất");
-        StyleHeaderRow(wsMeta, [("Chỉ tiêu", 30), ("Giá trị", 42)]);
+        StyleHeaderRow(wsMeta, [("Chỉ tiêu", 32), ("Giá trị", 42)]);
         var metaRows = new (string Key, string Val)[]
         {
             ("Đơn vị / Tổ chức", orgName),
-            ("Hệ thống", "MiniForm — Dynamic Forms & Submissions"),
+            ("Hệ thống", "MiniForm — Enterprise Dynamic Forms & Approval Workflow"),
             ("Thời gian xuất", DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss")),
             ("Tổng số biểu mẫu", forms.Count.ToString()),
             ("Biểu mẫu đã phát hành (Published)", forms.Count(f => f.Status == "Published").ToString()),
             ("Tổng số phiếu nộp", subs.Count.ToString()),
-            ("Phiếu chờ duyệt (Pending)", subs.Count(s => s.Status == "Pending").ToString()),
+            ("Phiếu đang chờ / đang duyệt", subs.Count(s => IsActivePendingStatus(s.Status)).ToString()),
             ("Phiếu đã duyệt (Approved)", subs.Count(s => s.Status == "Approved").ToString()),
             ("Phiếu từ chối (Rejected)", subs.Count(s => s.Status == "Rejected").ToString())
         };
@@ -182,160 +149,55 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
 
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
         var subs = await db.FormSubmissions.Where(s => s.OrgId == Org && s.FormId == form.Id)
-            .OrderByDescending(s => s.Id)
-            .ToListAsync(ct);
+            .OrderByDescending(s => s.Id).ToListAsync(ct);
         var fields = ParseSchema(form.SchemaJson);
 
-        int pending = subs.Count(s => s.Status == "Pending");
+        int pending = subs.Count(s => IsActivePendingStatus(s.Status));
         int approved = subs.Count(s => s.Status == "Approved");
         int rejected = subs.Count(s => s.Status == "Rejected");
 
-        var pdfBytes = Document.Create(container =>
-        {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(28);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor(SlateDark));
+        using var pdf = new MiniFormPdfWriter(
+            orgName.ToUpperInvariant(),
+            "BÁO CÁO TỔNG HỢP BIỂU MẪU & PHIẾU NỘP",
+            $"{form.Code} — {form.Title}",
+            [
+                $"Phiên bản: v{form.Version}",
+                $"Trạng thái: {form.Status}",
+                $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniForm · {orgName} · Báo cáo tổng hợp biểu mẫu {form.Code}");
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(orgName.ToUpperInvariant()).FontSize(9).Bold().FontColor(BrandTeal);
-                            c.Item().Text("BÁO CÁO TỔNG HỢP BIỂU MẪU & PHIẾU NỘP").FontSize(14).Bold().FontColor(SlateDark);
-                            c.Item().Text($"{form.Code} — {form.Title}").FontSize(10.5f).SemiBold().FontColor(SlateMuted);
-                        });
-                        row.ConstantItem(155).AlignRight().Column(c =>
-                        {
-                            c.Item().AlignRight().Text($"Phiên bản: v{form.Version}").FontSize(8.5f).FontColor(SlateMuted);
-                            c.Item().AlignRight().Text($"Trạng thái: {form.Status}").FontSize(8.5f).Bold().FontColor(BrandTeal);
-                            c.Item().AlignRight().Text($"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8.5f).FontColor(SlateMuted);
-                        });
-                    });
-                    col.Item().PaddingTop(6).LineHorizontal(1.5f).LineColor(BrandTeal);
-                });
+        pdf.AddSummaryBox(
+            $"Danh mục: {form.Category}   |   Slug công khai: /f/{form.PublicSlug}   |   Người tạo: {form.CreatedBy}",
+            $"Mô tả: {(string.IsNullOrWhiteSpace(form.Description) ? "—" : form.Description)}");
 
-                page.Content().PaddingVertical(10).Column(col =>
-                {
-                    col.Spacing(10);
+        pdf.AddKpiRow([
+            ("Tổng phiếu nộp", subs.Count.ToString(), "Hồ sơ ghi nhận"),
+            ("Đang xử lý", pending.ToString(), "Chờ / Đang duyệt"),
+            ("Đã phê duyệt", approved.ToString(), "Hoàn tất hợp lệ"),
+            ("Từ chối", rejected.ToString(), "Không đạt"),
+            ("Số trường dữ liệu", fields.Count.ToString(), $"Phiên bản v{form.Version}")
+        ]);
 
-                    // Metadata & KPI strip
-                    col.Item().Border(0.75f).BorderColor(BorderLight).Background(SurfaceAlt).Padding(8).Column(info =>
-                    {
-                        info.Spacing(4);
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t => { t.Span("Danh mục: ").Bold(); t.Span(form.Category); });
-                            r.RelativeItem().Text(t => { t.Span("Slug công khai: ").Bold(); t.Span(form.PublicSlug); });
-                            r.RelativeItem().Text(t => { t.Span("Người tạo: ").Bold(); t.Span(form.CreatedBy); });
-                        });
-                        if (!string.IsNullOrWhiteSpace(form.Description))
-                            info.Item().Text(t => { t.Span("Mô tả: ").Bold(); t.Span(form.Description); });
-                    });
+        pdf.AddSectionHeading("1. Cấu trúc trường thông tin biểu mẫu");
+        pdf.AddTable(
+            ["STT", "Nhãn hiển thị", "Khóa trường", "Kiểu dữ liệu", "Bắt buộc"],
+            [0.5f, 2.5f, 1.7f, 1.1f, 1.0f],
+            fields.Select((fld, i) => (IReadOnlyList<string>)[
+                (i + 1).ToString(), fld.Label, fld.Name, fld.Type, fld.Required ? "Bắt buộc" : "Tùy chọn"
+            ]).ToList());
 
-                    col.Item().Row(r =>
-                    {
-                        r.Spacing(8);
-                        AddKpiBox(r.RelativeItem(), "Tổng phiếu nộp", subs.Count.ToString(), BrandTeal);
-                        AddKpiBox(r.RelativeItem(), "Chờ duyệt", pending.ToString(), WarnColor);
-                        AddKpiBox(r.RelativeItem(), "Đã phê duyệt", approved.ToString(), OkColor);
-                        AddKpiBox(r.RelativeItem(), "Từ chối", rejected.ToString(), ErrColor);
-                        AddKpiBox(r.RelativeItem(), "Số trường dữ liệu", fields.Count.ToString(), SlateDark);
-                    });
+        pdf.AddSectionHeading($"2. Danh sách Phiếu nộp ({subs.Count} hồ sơ)");
+        pdf.AddTable(
+            ["STT", "Mã hồ sơ", "Người nộp", "Email", "Ngày nộp", "Trạng thái", "Người duyệt"],
+            [0.45f, 1.3f, 1.5f, 1.6f, 1.1f, 1.15f, 1.3f],
+            subs.Take(120).Select((s, i) => (IReadOnlyList<string>)[
+                (i + 1).ToString(), s.SubmissionCode, s.SubmitterName, s.SubmitterEmail ?? "—",
+                s.SubmittedAt.ToString("dd/MM/yy HH:mm"), StatusLabelShort(s.Status), s.Reviewer ?? "—"
+            ]).ToList(),
+            "Chưa có phiếu nộp nào cho biểu mẫu này.");
 
-                    // Schema fields table
-                    col.Item().Text("1. Cấu trúc trường thông tin biểu mẫu").FontSize(10.5f).Bold().FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(30);
-                            cols.RelativeColumn(2.4f);
-                            cols.RelativeColumn(1.6f);
-                            cols.ConstantColumn(70);
-                            cols.ConstantColumn(65);
-                        });
-                        table.Header(h =>
-                        {
-                            AddPdfTableHeader(h, "STT", "Nhãn hiển thị", "Khóa trường", "Kiểu", "Bắt buộc");
-                        });
-                        for (int i = 0; i < fields.Count; i++)
-                        {
-                            var fld = fields[i];
-                            var bg = i % 2 == 1 ? SurfaceAlt : Colors.White;
-                            AddPdfCell(table, (i + 1).ToString(), bg, alignCenter: true);
-                            AddPdfCell(table, fld.Label, bg);
-                            AddPdfCell(table, fld.Name, bg);
-                            AddPdfCell(table, fld.Type, bg, alignCenter: true);
-                            AddPdfCell(table, fld.Required ? "Bắt buộc" : "Tùy chọn", bg, alignCenter: true);
-                        }
-                    });
-
-                    // Submissions list table
-                    col.Item().PaddingTop(4).Text($"2. Danh sách Phiếu nộp ({subs.Count} hồ sơ)").FontSize(10.5f).Bold().FontColor(BrandTeal);
-                    if (subs.Count == 0)
-                    {
-                        col.Item().Border(0.5f).BorderColor(BorderLight).Padding(10)
-                            .Text("Chưa có phiếu nộp nào cho biểu mẫu này.").FontColor(SlateMuted).Italic();
-                    }
-                    else
-                    {
-                        col.Item().Table(table =>
-                        {
-                            table.ColumnsDefinition(cols =>
-                            {
-                                cols.ConstantColumn(28);
-                                cols.RelativeColumn(1.4f);
-                                cols.RelativeColumn(1.6f);
-                                cols.RelativeColumn(1.6f);
-                                cols.ConstantColumn(78);
-                                cols.ConstantColumn(65);
-                                cols.RelativeColumn(1.4f);
-                            });
-                            table.Header(h =>
-                            {
-                                AddPdfTableHeader(h, "STT", "Mã hồ sơ", "Người nộp", "Email", "Ngày nộp", "Trạng thái", "Người duyệt");
-                            });
-                            for (int i = 0; i < subs.Count; i++)
-                            {
-                                var s = subs[i];
-                                var bg = i % 2 == 1 ? SurfaceAlt : Colors.White;
-                                AddPdfCell(table, (i + 1).ToString(), bg, alignCenter: true);
-                                AddPdfCell(table, s.SubmissionCode, bg, bold: true);
-                                AddPdfCell(table, s.SubmitterName, bg);
-                                AddPdfCell(table, s.SubmitterEmail ?? "—", bg);
-                                AddPdfCell(table, s.SubmittedAt.ToString("dd/MM/yy HH:mm"), bg, alignCenter: true);
-                                AddPdfCell(table, s.Status, bg, alignCenter: true, textColor: StatusColor(s.Status));
-                                AddPdfCell(table, s.Reviewer ?? "—", bg);
-                            }
-                        });
-                    }
-                });
-
-                page.Footer().Column(col =>
-                {
-                    col.Item().LineHorizontal(0.5f).LineColor(BorderLight);
-                    col.Item().PaddingTop(4).Row(r =>
-                    {
-                        r.RelativeItem().Text($"MiniForm · {orgName} · Báo cáo tổng hợp biểu mẫu {form.Code}")
-                            .FontSize(8).FontColor(SlateMuted);
-                        r.ConstantItem(100).AlignRight().Text(t =>
-                        {
-                            t.DefaultTextStyle(s => s.FontSize(8).FontColor(SlateMuted));
-                            t.Span("Trang ");
-                            t.CurrentPageNumber();
-                            t.Span(" / ");
-                            t.TotalPages();
-                        });
-                    });
-                });
-            });
-        }).GeneratePdf();
-
-        return ($"{form.Code.ToLowerInvariant()}-summary.pdf", pdfBytes);
+        return ($"{form.Code.ToLowerInvariant()}-summary.pdf", pdf.Finish());
     }
 
     public async Task<(string FileName, byte[] Content)?> ExportSubmissionPdfAsync(long submissionId, CancellationToken ct = default)
@@ -345,181 +207,195 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
 
         var form = await db.DynamicForms.FirstOrDefaultAsync(f => f.OrgId == Org && f.Id == sub.FormId, ct);
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var fields = form != null ? ParseSchema(form.SchemaJson) : [];
+        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org && t.SubmissionId == sub.Id).OrderBy(t => t.StepNo).ToListAsync(ct);
+
+        string schemaJson = form?.SchemaJson ?? "[]";
+        if (sub.FormVersionId.HasValue)
+        {
+            var fv = await db.FormVersions.FirstOrDefaultAsync(v => v.Id == sub.FormVersionId.Value, ct);
+            if (fv != null) schemaJson = fv.SchemaJson;
+        }
+        var fields = ParseSchema(schemaJson);
         var data = ParseData(sub.DataJson);
 
-        // Merge schema fields with any extra keys in DataJson
-        var rows = new List<(string Label, string Key, string Value)>();
+        var rows = new List<IReadOnlyList<string>>();
         var seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        int stt = 1;
         foreach (var fld in fields)
         {
             seenKeys.Add(fld.Name);
             data.TryGetValue(fld.Name, out var val);
-            rows.Add((fld.Label, fld.Name, FormatFieldValue(val)));
+            rows.Add([stt++.ToString(), fld.Label, FormatFieldValue(val)]);
         }
         foreach (var kv in data)
         {
             if (!seenKeys.Contains(kv.Key))
-                rows.Add((kv.Key, kv.Key, FormatFieldValue(kv.Value)));
+                rows.Add([stt++.ToString(), kv.Key, FormatFieldValue(kv.Value)]);
         }
 
-        var pdfBytes = Document.Create(container =>
+        using var pdf = new MiniFormPdfWriter(
+            orgName.ToUpperInvariant(),
+            "PHIẾU HỒ SƠ & PHÊ DUYỆT ĐA CẤP",
+            form != null ? $"{form.Code} — {form.Title}" : $"Biểu mẫu #{sub.FormId}",
+            [
+                $"Mã hồ sơ: {sub.SubmissionCode}",
+                $"Trạng thái: {StatusLabelShort(sub.Status)}",
+                $"Ngày in: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniForm · {orgName} · Hồ sơ {sub.SubmissionCode} · SHA256: {(sub.PayloadSha256 ?? "—")[..Math.Min(12, (sub.PayloadSha256 ?? "—").Length)]}");
+
+        pdf.AddSectionHeading("I. Thông tin Người nộp & Kiểm soát SLA");
+        pdf.AddSummaryBox(
+            $"Họ và tên: {sub.SubmitterName}   |   Email: {sub.SubmitterEmail ?? "—"}",
+            $"Thời gian nộp: {sub.SubmittedAt:dd/MM/yyyy HH:mm:ss}   |   Hạn SLA: {(sub.DueAt.HasValue ? sub.DueAt.Value.ToString("dd/MM/yyyy HH:mm") : "—")}   |   Ưu tiên: {sub.Priority}",
+            $"Phiên bản: {(form != null ? $"v{form.Version} ({form.Category})" : "—")}   |   Giá trị chuẩn hóa: {(sub.NormalizedAmountVnd.HasValue ? sub.NormalizedAmountVnd.Value.ToString("N0") + " VNĐ" : "—")}");
+
+        pdf.AddSectionHeading("II. Nội dung Kê khai Chi tiết");
+        pdf.AddTable(["STT", "Chỉ tiêu / Trường thông tin", "Giá trị kê khai"], [0.5f, 2.0f, 3.0f], rows, "Không có dữ liệu kê khai.");
+
+        pdf.AddSectionHeading("III. Lộ trình Thẩm định & Phê duyệt Đa cấp");
+        if (tasks.Count > 0)
         {
-            container.Page(page =>
-            {
-                page.Size(PageSizes.A4);
-                page.Margin(28);
-                page.DefaultTextStyle(x => x.FontFamily(PdfFont).FontSize(9.5f).FontColor(SlateDark));
+            pdf.AddTable(
+                ["Bước", "Tên bước duyệt", "Người xử lý", "Trạng thái", "Thời gian", "Ý kiến"],
+                [0.5f, 1.8f, 1.4f, 1.0f, 1.1f, 1.8f],
+                tasks.Select(t => (IReadOnlyList<string>)[
+                    t.StepNo.ToString(),
+                    t.StepName,
+                    t.ActedBy ?? t.AssignedTo,
+                    StatusLabelShort(t.Status),
+                    t.ActedAt?.ToString("dd/MM/yy HH:mm") ?? "Đang chờ",
+                    t.DecisionNote ?? "—"
+                ]).ToList());
+        }
+        else
+        {
+            pdf.AddSummaryBox(
+                $"Trạng thái: {StatusLabelShort(sub.Status)}   |   Người xử lý: {sub.Reviewer ?? "Chưa phân công"}",
+                $"Thời gian xử lý: {sub.ReviewedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "Đang chờ"}   |   Ghi chú: {sub.ReviewNote ?? "—"}");
+        }
 
-                page.Header().Column(col =>
-                {
-                    col.Item().Row(row =>
-                    {
-                        row.RelativeItem().Column(c =>
-                        {
-                            c.Item().Text(orgName.ToUpperInvariant()).FontSize(9).Bold().FontColor(BrandTeal);
-                            c.Item().Text("PHIẾU HỒ SƠ & PHÊ DUYỆT CHI TIẾT").FontSize(14).Bold().FontColor(SlateDark);
-                            c.Item().Text(form != null ? $"{form.Code} — {form.Title}" : $"Biểu mẫu #{sub.FormId}")
-                                .FontSize(10.5f).SemiBold().FontColor(SlateMuted);
-                        });
-                        row.ConstantItem(165).AlignRight().Column(c =>
-                        {
-                            c.Item().AlignRight().Text($"Mã hồ sơ: {sub.SubmissionCode}").FontSize(9).Bold().FontColor(SlateDark);
-                            c.Item().AlignRight().Text($"Trạng thái: {StatusLabel(sub.Status)}").FontSize(9).Bold().FontColor(StatusColor(sub.Status));
-                            c.Item().AlignRight().Text($"Ngày in: {DateTime.Now:dd/MM/yyyy HH:mm}").FontSize(8.5f).FontColor(SlateMuted);
-                        });
-                    });
-                    col.Item().PaddingTop(6).LineHorizontal(1.5f).LineColor(BrandTeal);
-                });
+        pdf.AddSignatureRow("NGƯỜI NỘP HỒ SƠ", sub.SubmitterName, "CÁN BỘ THẨM ĐỊNH", sub.Reviewer ?? "........................", "LÃNH ĐẠO PHÊ DUYỆT", "........................");
 
-                page.Content().PaddingVertical(12).Column(col =>
-                {
-                    col.Spacing(12);
-
-                    // Submitter box
-                    col.Item().Border(0.75f).BorderColor(BorderLight).Background(SurfaceAlt).Padding(10).Column(info =>
-                    {
-                        info.Spacing(5);
-                        info.Item().Text("I. THÔNG TIN NGƯỜI NỘP HỒ SƠ").FontSize(10).Bold().FontColor(BrandTeal);
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t => { t.Span("Họ và tên: ").Bold(); t.Span(sub.SubmitterName); });
-                            r.RelativeItem().Text(t => { t.Span("Email liên hệ: ").Bold(); t.Span(sub.SubmitterEmail ?? "—"); });
-                        });
-                        info.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t => { t.Span("Thời gian nộp: ").Bold(); t.Span(sub.SubmittedAt.ToString("dd/MM/yyyy HH:mm:ss")); });
-                            r.RelativeItem().Text(t => { t.Span("Phiên bản biểu mẫu: ").Bold(); t.Span(form != null ? $"v{form.Version} ({form.Category})" : "—"); });
-                        });
-                    });
-
-                    // Field responses table
-                    col.Item().Text("II. NỘI DUNG KÊ KHAI CHI TIẾT").FontSize(10).Bold().FontColor(BrandTeal);
-                    col.Item().Table(table =>
-                    {
-                        table.ColumnsDefinition(cols =>
-                        {
-                            cols.ConstantColumn(32);
-                            cols.RelativeColumn(1.8f);
-                            cols.RelativeColumn(2.8f);
-                        });
-                        table.Header(h =>
-                        {
-                            AddPdfTableHeader(h, "STT", "Chỉ tiêu / Trường thông tin", "Giá trị kê khai");
-                        });
-                        if (rows.Count == 0)
-                        {
-                            table.Cell().ColumnSpan(3).Border(0.5f).BorderColor(BorderLight).Padding(8)
-                                .Text("Không có dữ liệu trường kê khai.").FontColor(SlateMuted).Italic();
-                        }
-                        else
-                        {
-                            for (int i = 0; i < rows.Count; i++)
-                            {
-                                var item = rows[i];
-                                var bg = i % 2 == 1 ? SurfaceAlt : Colors.White;
-                                AddPdfCell(table, (i + 1).ToString(), bg, alignCenter: true);
-                                AddPdfCell(table, item.Label, bg, bold: true);
-                                AddPdfCell(table, item.Value, bg);
-                            }
-                        }
-                    });
-
-                    // Review & approval box
-                    col.Item().Border(0.75f).BorderColor(BorderLight).Padding(10).Column(rev =>
-                    {
-                        rev.Spacing(5);
-                        rev.Item().Text("III. KẾT QUẢ THẨM ĐỊNH & PHÊ DUYỆT").FontSize(10).Bold().FontColor(BrandTeal);
-                        rev.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t =>
-                            {
-                                t.Span("Trạng thái: ").Bold();
-                                t.Span(StatusLabel(sub.Status)).Bold().FontColor(StatusColor(sub.Status));
-                            });
-                            r.RelativeItem().Text(t => { t.Span("Người xử lý: ").Bold(); t.Span(sub.Reviewer ?? "Chưa phân công"); });
-                        });
-                        rev.Item().Row(r =>
-                        {
-                            r.RelativeItem().Text(t =>
-                            {
-                                t.Span("Thời gian xử lý: ").Bold();
-                                t.Span(sub.ReviewedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "Đang chờ xử lý");
-                            });
-                        });
-                        rev.Item().Text(t =>
-                        {
-                            t.Span("Ghi chú thẩm định: ").Bold();
-                            t.Span(string.IsNullOrWhiteSpace(sub.ReviewNote) ? "—" : sub.ReviewNote);
-                        });
-                    });
-
-                    // Signature block
-                    col.Item().PaddingTop(14).Row(sig =>
-                    {
-                        sig.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().AlignCenter().Text("NGƯỜI NỘP HỒ SƠ").Bold().FontSize(9);
-                            c.Item().AlignCenter().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor(SlateMuted);
-                            c.Item().PaddingTop(36).AlignCenter().Text(sub.SubmitterName).SemiBold().FontSize(9);
-                        });
-                        sig.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().AlignCenter().Text("CÁN BỘ THẨM ĐỊNH").Bold().FontSize(9);
-                            c.Item().AlignCenter().Text("(Ký và ghi rõ họ tên)").FontSize(8).FontColor(SlateMuted);
-                            c.Item().PaddingTop(36).AlignCenter().Text(sub.Reviewer ?? "........................").SemiBold().FontSize(9);
-                        });
-                        sig.RelativeItem().AlignCenter().Column(c =>
-                        {
-                            c.Item().AlignCenter().Text("LÃNH ĐẠO PHÊ DUYỆT").Bold().FontSize(9);
-                            c.Item().AlignCenter().Text("(Ký, đóng dấu)").FontSize(8).FontColor(SlateMuted);
-                            c.Item().PaddingTop(36).AlignCenter().Text("........................").FontSize(9);
-                        });
-                    });
-                });
-
-                page.Footer().Column(col =>
-                {
-                    col.Item().LineHorizontal(0.5f).LineColor(BorderLight);
-                    col.Item().PaddingTop(4).Row(r =>
-                    {
-                        r.RelativeItem().Text($"MiniForm · {orgName} · Hồ sơ {sub.SubmissionCode}")
-                            .FontSize(8).FontColor(SlateMuted);
-                        r.ConstantItem(100).AlignRight().Text(t =>
-                        {
-                            t.DefaultTextStyle(s => s.FontSize(8).FontColor(SlateMuted));
-                            t.Span("Trang ");
-                            t.CurrentPageNumber();
-                            t.Span(" / ");
-                            t.TotalPages();
-                        });
-                    });
-                });
-            });
-        }).GeneratePdf();
-
-        return ($"{sub.SubmissionCode.ToLowerInvariant()}-phieu-ho-so.pdf", pdfBytes);
+        return ($"{sub.SubmissionCode.ToLowerInvariant()}-phieu-ho-so.pdf", pdf.Finish());
     }
+
+    public async Task<(string FileName, byte[] Content)> ExportBiOverviewPdfAsync(CancellationToken ct = default)
+    {
+        var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
+        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
+        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
+        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org).ToListAsync(ct);
+
+        var completedWithTimes = subs.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
+        double avgTat = completedWithTimes.Count > 0
+            ? completedWithTimes.Average(s => Math.Max(0.1, (s.ReviewedAt!.Value - s.SubmittedAt).TotalHours))
+            : 0;
+        int breached = subs.Count(s => (IsActivePendingStatus(s.Status) && s.DueAt.HasValue && DateTime.Now > s.DueAt.Value) || s.Status == "Escalated");
+        double breachRate = subs.Count > 0 ? Math.Round(breached * 100.0 / subs.Count, 1) : 0;
+
+        using var pdf = new MiniFormPdfWriter(
+            orgName.ToUpperInvariant(),
+            "BÁO CÁO QUẢN TRỊ BI & HIỆU SUẤT PHÊ DUYỆT SLA",
+            "Thống kê sản lượng biểu mẫu, thời gian xử lý (TAT), tỷ lệ vi phạm SLA & điểm nghẽn",
+            [
+                $"Tổng biểu mẫu: {forms.Count}",
+                $"Tổng hồ sơ: {subs.Count}",
+                $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniForm Enterprise BI · {orgName}",
+            landscape: true);
+
+        pdf.AddKpiRow([
+            ("Tổng Biểu mẫu", forms.Count.ToString(), $"{forms.Count(f => f.Status == "Published")} Published"),
+            ("Tổng Hồ sơ", subs.Count.ToString(), $"{subs.Count(s => IsActivePendingStatus(s.Status))} Đang xử lý"),
+            ("TAT Trung bình", $"{avgTat:F1}h", $"{completedWithTimes.Count} hồ sơ xong"),
+            ("Tỷ lệ Trễ SLA", $"{breachRate:F1}%", $"{breached} hồ sơ cảnh báo"),
+            ("Tác vụ Bước duyệt", tasks.Count.ToString(), $"{tasks.Count(t => t.Status == "Pending")} đang chờ")
+        ]);
+
+        pdf.AddSectionHeading("1. Sản lượng Hồ sơ theo Biểu mẫu");
+        var byForm = forms.Select(f =>
+        {
+            var fs = subs.Where(s => s.FormId == f.Id).ToList();
+            return (IReadOnlyList<string>)[
+                f.Code, f.Title, f.Category, f.Status,
+                fs.Count.ToString(),
+                fs.Count(s => IsActivePendingStatus(s.Status)).ToString(),
+                fs.Count(s => s.Status == "Approved").ToString(),
+                fs.Count(s => s.Status == "Rejected").ToString()
+            ];
+        }).ToList();
+        pdf.AddTable(["Mã BM", "Tiêu đề Biểu mẫu", "Danh mục", "Trạng thái", "Tổng", "Đang duyệt", "Đã duyệt", "Từ chối"],
+            [1.2f, 2.6f, 1.2f, 1.0f, 0.7f, 0.9f, 0.8f, 0.8f], byForm);
+
+        return ($"miniform-bi-sla-{DateTime.Now:yyyyMMdd}.pdf", pdf.Finish());
+    }
+
+    public (string FileName, byte[] Content) ExportTableExcel(TableExportDto dto)
+    {
+        var cols = dto.Columns is { Count: > 0 } ? dto.Columns : ["Cột 1"];
+        var rows = dto.Rows ?? [];
+        var title = string.IsNullOrWhiteSpace(dto.Title) ? "Dữ liệu MiniForm" : dto.Title.Trim();
+        var sheetName = string.IsNullOrWhiteSpace(dto.SheetName) ? "DuLieu" : dto.SheetName.Trim();
+        if (sheetName.Length > 30) sheetName = sheetName[..30];
+
+        using var wb = new XLWorkbook();
+        var ws = wb.Worksheets.Add(sheetName);
+        var headers = cols.Select(c => (c, Math.Max(14.0, Math.Min(38.0, c.Length + 8.0)))).ToArray();
+        StyleHeaderRow(ws, headers);
+        for (int r = 0; r < rows.Count; r++)
+        {
+            var row = rows[r];
+            for (int c = 0; c < cols.Count; c++)
+                ws.Cell(r + 2, c + 1).Value = c < row.Count ? (row[c] ?? "") : "";
+            if (r % 2 == 1)
+                ws.Range(r + 2, 1, r + 2, cols.Count).Style.Fill.BackgroundColor = XLColor.FromHtml("#F8FAFC");
+        }
+        using var ms = new MemoryStream();
+        wb.SaveAs(ms);
+        return ($"miniform-export-{DateTime.Now:yyyyMMdd-HHmm}.xlsx", ms.ToArray());
+    }
+
+    public (string FileName, byte[] Content) ExportTablePdf(TableExportDto dto)
+    {
+        var cols = dto.Columns is { Count: > 0 } ? dto.Columns : ["Cột 1"];
+        var rows = (dto.Rows ?? []).Take(180).Select(r => (IReadOnlyList<string>)cols.Select((_, i) => i < r.Count ? (r[i] ?? "—") : "—").ToList()).ToList();
+        var title = string.IsNullOrWhiteSpace(dto.Title) ? "BÁO CÁO DỮ LIỆU MINIFORM" : dto.Title.Trim();
+        var subtitle = string.IsNullOrWhiteSpace(dto.Subtitle) ? "Trích xuất từ nền tảng MiniForm Enterprise" : dto.Subtitle.Trim();
+        var landscape = dto.Landscape ?? (cols.Count > 5);
+
+        using var pdf = new MiniFormPdfWriter(
+            "MINIFORM ENTERPRISE",
+            title,
+            subtitle,
+            [$"Số dòng: {rows.Count}", $"Số cột: {cols.Count}", $"Ngày xuất: {DateTime.Now:dd/MM/yyyy HH:mm}"],
+            "MiniForm Enterprise Platform",
+            landscape);
+
+        var weights = cols.Select(c => (float)Math.Max(1.0, Math.Min(3.0, c.Length / 6.0))).ToArray();
+        pdf.AddTable(cols, weights, rows);
+        return ($"miniform-report-{DateTime.Now:yyyyMMdd-HHmm}.pdf", pdf.Finish());
+    }
+
+    private static bool IsActivePendingStatus(string status) =>
+        status is "Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated" or "ReturnedForRevision";
+
+    private static string StatusLabelShort(string status) => status switch
+    {
+        "Draft" => "Nháp (Draft)",
+        "Submitted" => "Đã nộp",
+        "Pending" => "Chờ duyệt",
+        "Level1Review" => "Duyệt Cấp 1",
+        "Level2Review" => "Duyệt Cấp 2",
+        "ReturnedForRevision" => "Trả bổ sung",
+        "Escalated" => "Leo thang SLA",
+        "Approved" => "Đã duyệt",
+        "Rejected" => "Từ chối",
+        "Withdrawn" => "Đã rút",
+        "Voided" => "Đã thu hồi",
+        _ => status
+    };
 
     private static void StyleHeaderRow(IXLWorksheet ws, (string Title, double Width)[] headers)
     {
@@ -538,46 +414,6 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
             cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Left;
         }
     }
-
-    private static void AddKpiBox(IContainer container, string label, string value, Color accent)
-    {
-        container.Border(0.75f).BorderColor(BorderLight).Background(Colors.White).Padding(7).Column(c =>
-        {
-            c.Item().Text(label).FontSize(8).FontColor(SlateMuted);
-            c.Item().Text(value).FontSize(14).Bold().FontColor(accent);
-        });
-    }
-
-    private static void AddPdfTableHeader(TableCellDescriptor header, params string[] titles)
-    {
-        foreach (var title in titles)
-        {
-            header.Cell().Background(BrandTeal).Border(0.5f).BorderColor(BrandTeal).Padding(5)
-                .Text(title).FontSize(8.5f).Bold().FontColor(Colors.White);
-        }
-    }
-
-    private static void AddPdfCell(TableDescriptor table, string text, Color bg, bool alignCenter = false, bool bold = false, Color? textColor = null)
-    {
-        var cell = table.Cell().Background(bg).Border(0.5f).BorderColor(BorderLight).Padding(5);
-        var container = alignCenter ? cell.AlignCenter() : cell;
-        var span = container.Text(text).FontSize(8.5f).FontColor(textColor ?? SlateDark);
-        if (bold) span.Bold();
-    }
-
-    private static Color StatusColor(string status) => status switch
-    {
-        "Approved" or "Published" => OkColor,
-        "Rejected" or "Archived" => ErrColor,
-        _ => WarnColor
-    };
-
-    private static string StatusLabel(string status) => status switch
-    {
-        "Approved" => "ĐÃ PHÊ DUYỆT (Approved)",
-        "Rejected" => "TỪ CHỐI (Rejected)",
-        _ => "CHỜ THẨM ĐỊNH (Pending)"
-    };
 
     private static List<FormFieldDef> ParseSchema(string schemaJson)
     {

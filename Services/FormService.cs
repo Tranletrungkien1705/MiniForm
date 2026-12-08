@@ -1,41 +1,96 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MiniForm.Data;
 using MiniForm.Models;
 
 namespace MiniForm.Services;
 
-public record RegisterTemplateDto(string TemplateNo, string Symbol, long FromNo, long ToNo);
+public record RegisterTemplateDto(string TemplateNo, string Symbol, long FromNo, long ToNo, string? FormType = null, int? LowStockThresholdPct = null);
 public record AllocateDto(string? RefNo);
-public record CancelDto(string? Reason);
+public record CancelDto(string? Reason, string? ReplacedBySerial = null);
 
-public record FormFieldDef(string Name, string Label, string Type, bool Required, string[]? Options = null, string? Placeholder = null);
-public record CreateDynamicFormDto(string Code, string Title, string? Description, string? Category, List<FormFieldDef> Fields, string? PublicSlug = null);
-public record UpdateDynamicFormDto(string? Title, string? Description, string? Category, List<FormFieldDef>? Fields);
-public record SubmitFormDto(string SubmitterName, string? SubmitterEmail, Dictionary<string, JsonElement> Data);
+public record FieldConditionRule(string Field, string Op, string? Value);
+public record FormFieldDef(
+    string Name,
+    string Label,
+    string Type,
+    bool Required,
+    string[]? Options = null,
+    string? Placeholder = null,
+    string? Pattern = null,
+    string? ErrorMessage = null,
+    double? Min = null,
+    double? Max = null,
+    FieldConditionRule? VisibleWhen = null,
+    FieldConditionRule? RequiredWhen = null,
+    string? LookupCode = null,
+    string? Formula = null,
+    bool IsPii = false,
+    string? DefaultValue = null);
+
+public record CreateDynamicFormDto(
+    string Code,
+    string Title,
+    string? Description,
+    string? Category,
+    List<FormFieldDef> Fields,
+    string? PublicSlug = null,
+    long? CategoryId = null,
+    long? OrgUnitId = null,
+    long? DefaultWorkflowId = null,
+    bool RequireAuthSubmit = false,
+    bool RequirePiiConsent = true);
+
+public record UpdateDynamicFormDto(
+    string? Title,
+    string? Description,
+    string? Category,
+    List<FormFieldDef>? Fields,
+    long? CategoryId = null,
+    long? OrgUnitId = null,
+    long? DefaultWorkflowId = null,
+    bool? RequireAuthSubmit = null,
+    bool? RequirePiiConsent = null,
+    string? ChangeSummary = null);
+
+public record SubmitFormDto(
+    string SubmitterName,
+    string? SubmitterEmail,
+    Dictionary<string, JsonElement> Data,
+    bool SaveAsDraft = false,
+    bool ConsentAccepted = true);
+
 public record ReviewSubmissionDto(bool Approve, string? Note);
+public record SubmissionActionDto(string Action, string? Note = null, string? ReasonCode = null, string[]? ReturnedFields = null, Dictionary<string, JsonElement>? UpdatedData = null);
 
 public interface IFormService
 {
     Task<object> RegisterAsync(RegisterTemplateDto dto);
-    Task<object> ListAsync();
+    Task<object> ListAsync(string? q = null, int page = 1, int pageSize = 50);
     Task<object?> AllocateAsync(long templateId, string? refNo);
-    Task<object?> CancelAsync(long templateId, long no, string? reason);
+    Task<object?> CancelAsync(long templateId, long no, string? reason, string? actor = null, string? replacedBySerial = null);
     Task<object?> ReportAsync(long templateId);
 
     Task<object> DashboardAsync();
-    Task<object> ListFormsAsync(string? status = null, string? q = null);
+    Task<object> ListFormsAsync(string? status = null, string? q = null, int page = 1, int pageSize = 50);
     Task<object?> GetFormAsync(long id);
+    Task<object?> GetFormVersionsAsync(long id);
     Task<object> CreateFormAsync(CreateDynamicFormDto dto, string? actor = null);
-    Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto);
-    Task<object?> PublishFormAsync(long id);
+    Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null);
+    Task<object?> PublishFormAsync(long id, string? actor = null);
+    Task<object?> SuspendFormAsync(long id);
     Task<object?> ArchiveFormAsync(long id);
     Task<object?> GetPublicFormAsync(string slug);
     Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto);
-    Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null);
+    Task<object?> TrackPublicSubmissionAsync(string code);
+    Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note);
+    Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null);
     Task<object?> GetSubmissionAsync(long id);
     Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null);
+    Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null);
     Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId);
 }
 
@@ -66,6 +121,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         return "\"" + s.Replace("\"", "\"\"") + "\"";
     }
 
+    private static string Sha256Hex(string input) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(input ?? ""))).ToLowerInvariant();
+
     private static List<FormFieldDef> ParseSchema(string schemaJson)
     {
         try { return JsonSerializer.Deserialize<List<FormFieldDef>>(schemaJson, JsonOpts) ?? []; }
@@ -78,6 +136,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         catch (JsonException) { return new(); }
     }
 
+    private static bool IsActivePending(string status) =>
+        status is "Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated" or "ReturnedForRevision";
+
     // ── Phôi / Ấn chỉ (Templates) ───────────────────────────────────────────
     public async Task<object> RegisterAsync(RegisterTemplateDto dto)
     {
@@ -86,27 +147,53 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var tno = dto.TemplateNo.Trim();
         if (await db.Templates.AnyAsync(t => t.OrgId == Org && t.Symbol == sym && t.TemplateNo == tno))
             throw new InvalidOperationException("Mẫu số + ký hiệu này đã phát hành.");
-        var t = new FormTemplate { OrgId = Org, TemplateNo = tno, Symbol = sym, FromNo = dto.FromNo, ToNo = dto.ToNo, NextNo = dto.FromNo, Status = "Active" };
+        var t = new FormTemplate
+        {
+            OrgId = Org,
+            TemplateNo = tno,
+            Symbol = sym,
+            FormType = string.IsNullOrWhiteSpace(dto.FormType) ? "Invoice" : dto.FormType.Trim(),
+            FromNo = dto.FromNo,
+            ToNo = dto.ToNo,
+            NextNo = dto.FromNo,
+            LowStockThresholdPct = dto.LowStockThresholdPct is >= 1 and <= 90 ? dto.LowStockThresholdPct.Value : 15,
+            Status = "Active"
+        };
         db.Templates.Add(t);
         await db.SaveChangesAsync();
-        return new { t.Id, t.TemplateNo, t.Symbol, t.FromNo, t.ToNo, total = t.ToNo - t.FromNo + 1, status = t.Status };
+        return new { t.Id, t.TemplateNo, t.Symbol, t.FormType, t.FromNo, t.ToNo, total = t.ToNo - t.FromNo + 1, status = t.Status };
     }
 
-    public async Task<object> ListAsync()
+    public async Task<object> ListAsync(string? q = null, int page = 1, int pageSize = 50)
     {
-        var items = await db.Templates.Where(t => t.OrgId == Org).OrderByDescending(t => t.Id).Select(t => new
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
+        var query = db.Templates.Where(t => t.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(q))
         {
-            t.Id, t.TemplateNo, t.Symbol, t.FromNo, t.ToNo, t.NextNo, t.Status, t.RegisteredAt,
-            total = t.ToNo - t.FromNo + 1,
-            used = db.Issued.Count(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used"),
-            cancelled = db.Issued.Count(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled"),
-            remaining = t.ToNo - t.NextNo + 1
-        }).ToListAsync();
-        return new { count = items.Count, items };
+            var pat = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(t => EF.Functions.ILike(t.TemplateNo, pat) || EF.Functions.ILike(t.Symbol, pat) || EF.Functions.ILike(t.FormType, pat))
+                : query.Where(t => EF.Functions.Like(t.TemplateNo, pat) || EF.Functions.Like(t.Symbol, pat) || EF.Functions.Like(t.FormType, pat));
+        }
+
+        var totalCount = await query.CountAsync();
+        var items = await query.OrderByDescending(t => t.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)
+            .Select(t => new
+            {
+                t.Id, t.TemplateNo, t.Symbol, t.FormType, t.FromNo, t.ToNo, t.NextNo, t.LowStockThresholdPct, t.Status, t.RegisteredAt,
+                total = t.ToNo - t.FromNo + 1,
+                used = db.Issued.Count(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used"),
+                cancelled = db.Issued.Count(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled"),
+                remaining = Math.Max(0L, t.ToNo - t.NextNo + 1)
+            }).ToListAsync();
+        return new { count = items.Count, totalCount, page, pageSize, items };
     }
 
     public async Task<object?> AllocateAsync(long templateId, string? refNo)
     {
+        await using var tx = await db.Database.BeginTransactionAsync();
         var t = await db.Templates.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == templateId);
         if (t is null) return null;
         if (t.Status != "Active" || t.NextNo > t.ToNo) throw new InvalidOperationException("Đã hết dải phôi hoặc template đóng.");
@@ -116,17 +203,26 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         t.NextNo = no + 1;
         if (t.NextNo > t.ToNo) t.Status = "Closed";
         await db.SaveChangesAsync();
-        return new { serial, no, refNo, remaining = t.ToNo - t.NextNo + 1, templateStatus = t.Status };
+        await tx.CommitAsync();
+
+        var total = Math.Max(1L, t.ToNo - t.FromNo + 1);
+        var remaining = Math.Max(0L, t.ToNo - t.NextNo + 1);
+        var lowStockAlert = (remaining * 100.0 / total) <= t.LowStockThresholdPct;
+        return new { serial, no, refNo, remaining, templateStatus = t.Status, lowStockAlert };
     }
 
-    public async Task<object?> CancelAsync(long templateId, long no, string? reason)
+    public async Task<object?> CancelAsync(long templateId, long no, string? reason, string? actor = null, string? replacedBySerial = null)
     {
         var f = await db.Issued.FirstOrDefaultAsync(x => x.OrgId == Org && x.TemplateId == templateId && x.No == no);
         if (f is null) return null;
         if (f.Status == "Cancelled") return new { f.Serial, f.No, status = f.Status, note = "Đã hủy trước đó." };
-        f.Status = "Cancelled"; f.CancelReason = reason; f.At = DateTime.Now;
+        f.Status = "Cancelled";
+        f.CancelReason = string.IsNullOrWhiteSpace(reason) ? "Hủy phát hành" : reason.Trim();
+        f.CancelledBy = actor ?? "admin";
+        f.ReplacedBySerial = replacedBySerial;
+        f.At = DateTime.Now;
         await db.SaveChangesAsync();
-        return new { f.Serial, f.No, status = f.Status, reason };
+        return new { f.Serial, f.No, status = f.Status, reason = f.CancelReason, f.CancelledBy, f.ReplacedBySerial };
     }
 
     public async Task<object?> ReportAsync(long templateId)
@@ -136,30 +232,40 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var used = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used");
         var cancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled");
         var recent = await db.Issued.Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(30)
-            .Select(i => new { i.Serial, i.No, i.Status, i.RefNo, i.CancelReason, i.At }).ToListAsync();
+            .Select(i => new { i.Serial, i.No, i.Status, i.RefNo, i.CancelReason, i.CancelledBy, i.ReplacedBySerial, i.At }).ToListAsync();
         return new
         {
-            t.Id, t.TemplateNo, t.Symbol, t.FromNo, t.ToNo, t.NextNo, t.Status, t.RegisteredAt,
-            total = t.ToNo - t.FromNo + 1, used, cancelled, remaining = t.ToNo - t.NextNo + 1, recent
+            t.Id, t.TemplateNo, t.Symbol, t.FormType, t.FromNo, t.ToNo, t.NextNo, t.Status, t.RegisteredAt,
+            total = t.ToNo - t.FromNo + 1, used, cancelled, remaining = Math.Max(0L, t.ToNo - t.NextNo + 1), recent
         };
     }
 
-    // ── Biểu mẫu động (Dynamic Form Builder → Publish → Public Submission → Review → CSV) ──
+    // ── Biểu mẫu động (Dynamic Form Builder → Versioning → Publish → Public Submission → Multi-Level Workflow) ──
     public async Task<object> DashboardAsync()
     {
         var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToListAsync();
         var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).ToListAsync();
         var templatesCount = await db.Templates.CountAsync(t => t.OrgId == Org);
         var issuedCount = await db.Issued.CountAsync(i => i.OrgId == Org);
+        var workflowsCount = await db.WorkflowDefinitions.CountAsync(w => w.OrgId == Org && w.IsActive);
 
         var byForm = forms.Select(f => new
         {
+            formId = f.Id,
             formCode = f.Code,
             title = f.Title,
+            category = f.Category,
             count = subs.Count(s => s.FormId == f.Id)
         }).OrderByDescending(x => x.count).ToList();
 
-        var recentSubmissions = subs.OrderByDescending(s => s.Id).Take(8).Select(s =>
+        var completedWithTat = subs.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
+        double avgTatHours = completedWithTat.Count > 0
+            ? Math.Round(completedWithTat.Average(s => Math.Max(0.1, (s.ReviewedAt!.Value - s.SubmittedAt).TotalHours)), 1)
+            : 0;
+        int breachedCount = subs.Count(s => s.Status == "Escalated" || (IsActivePending(s.Status) && s.DueAt.HasValue && DateTime.Now > s.DueAt.Value));
+        double slaBreachRate = subs.Count > 0 ? Math.Round(breachedCount * 100.0 / subs.Count, 1) : 0;
+
+        var recentSubmissions = subs.OrderByDescending(s => s.Id).Take(10).Select(s =>
         {
             var form = forms.FirstOrDefault(f => f.Id == s.FormId);
             return new
@@ -167,7 +273,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 s.Id, s.SubmissionCode, s.FormId,
                 formCode = form?.Code ?? "—",
                 formTitle = form?.Title ?? "—",
-                s.SubmitterName, s.SubmitterEmail, s.Status, s.SubmittedAt
+                s.SubmitterName, s.SubmitterEmail, s.Status, s.CurrentStepNo, s.TotalSteps,
+                s.Priority, s.DueAt, s.NormalizedAmountVnd, s.SubmittedAt
             };
         }).ToList();
 
@@ -177,48 +284,65 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             publishedForms = forms.Count(f => f.Status == "Published"),
             draftForms = forms.Count(f => f.Status == "Draft"),
             totalSubmissions = subs.Count,
-            pendingSubmissions = subs.Count(s => s.Status == "Pending"),
+            pendingSubmissions = subs.Count(s => IsActivePending(s.Status)),
             approvedSubmissions = subs.Count(s => s.Status == "Approved"),
             rejectedSubmissions = subs.Count(s => s.Status == "Rejected"),
+            returnedSubmissions = subs.Count(s => s.Status == "ReturnedForRevision"),
+            escalatedSubmissions = subs.Count(s => s.Status == "Escalated"),
+            avgTatHours,
+            slaBreachRate,
+            breachedCount,
             templatesCount,
             issuedCount,
+            workflowsCount,
             byForm,
             recentSubmissions
         };
     }
 
-    public async Task<object> ListFormsAsync(string? status = null, string? q = null)
+    public async Task<object> ListFormsAsync(string? status = null, string? q = null, int page = 1, int pageSize = 50)
     {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
         var query = db.DynamicForms.Where(f => f.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(f => f.Status == status.Trim());
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
             query = db.Database.IsNpgsql()
-                ? query.Where(f => EF.Functions.ILike(f.Code, pat) || EF.Functions.ILike(f.Title, pat) || EF.Functions.ILike(f.Category, pat))
-                : query.Where(f => EF.Functions.Like(f.Code, pat) || EF.Functions.Like(f.Title, pat) || EF.Functions.Like(f.Category, pat));
+                ? query.Where(f => EF.Functions.ILike(f.Code, pat) || EF.Functions.ILike(f.Title, pat) || EF.Functions.ILike(f.Category, pat) || EF.Functions.ILike(f.PublicSlug, pat))
+                : query.Where(f => EF.Functions.Like(f.Code, pat) || EF.Functions.Like(f.Title, pat) || EF.Functions.Like(f.Category, pat) || EF.Functions.Like(f.PublicSlug, pat));
         }
-        var forms = await query.OrderByDescending(f => f.Id).ToListAsync();
+
+        var totalCount = await query.CountAsync();
+        var forms = await query.OrderByDescending(f => f.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var subCounts = await db.FormSubmissions.Where(s => s.OrgId == Org)
             .GroupBy(s => new { s.FormId, s.Status })
             .Select(g => new { g.Key.FormId, g.Key.Status, Count = g.Count() })
             .ToListAsync();
+        var workflows = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var orgUnits = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
 
         var items = forms.Select(f =>
         {
             var fields = ParseSchema(f.SchemaJson);
             return new
             {
-                f.Id, f.Code, f.Title, f.Description, f.Category, f.Status, f.PublicSlug, f.Version,
+                f.Id, f.Code, f.Title, f.Description, f.Category, f.CategoryId, f.OrgUnitId, f.DefaultWorkflowId,
+                workflowName = f.DefaultWorkflowId.HasValue && workflows.TryGetValue(f.DefaultWorkflowId.Value, out var wn) ? wn : "1 cấp mặc định",
+                orgUnitName = f.OrgUnitId.HasValue && orgUnits.TryGetValue(f.OrgUnitId.Value, out var un) ? un : "Toàn hệ thống",
+                f.RequireAuthSubmit, f.RequirePiiConsent, f.AllowPublicTracking,
+                f.Status, f.PublicSlug, f.Version, f.ActiveVersionId,
                 f.CreatedBy, f.CreatedAt, f.UpdatedAt, f.PublishedAt,
                 fieldCount = fields.Count,
+                hasConditionalLogic = fields.Any(x => x.VisibleWhen != null || x.RequiredWhen != null),
                 fields,
                 submissionsCount = subCounts.Where(x => x.FormId == f.Id).Sum(x => x.Count),
-                pendingCount = subCounts.FirstOrDefault(x => x.FormId == f.Id && x.Status == "Pending")?.Count ?? 0
+                pendingCount = subCounts.Where(x => x.FormId == f.Id && IsActivePending(x.Status)).Sum(x => x.Count)
             };
         }).ToList();
 
-        return new { count = items.Count, items };
+        return new { count = items.Count, totalCount, page, pageSize, items };
     }
 
     public async Task<object?> GetFormAsync(long id)
@@ -227,16 +351,64 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (f is null) return null;
         var subs = await db.FormSubmissions.Where(s => s.OrgId == Org && s.FormId == f.Id)
             .OrderByDescending(s => s.Id).Take(25)
-            .Select(s => new { s.Id, s.SubmissionCode, s.SubmitterName, s.SubmitterEmail, s.Status, s.SubmittedAt, s.ReviewedAt, s.Reviewer })
+            .Select(s => new { s.Id, s.SubmissionCode, s.SubmitterName, s.SubmitterEmail, s.Status, s.CurrentStepNo, s.TotalSteps, s.SubmittedAt, s.ReviewedAt, s.Reviewer })
+            .ToListAsync();
+        var versions = await db.FormVersions.Where(v => v.OrgId == Org && v.FormId == f.Id)
+            .OrderByDescending(v => v.VersionNo)
+            .Select(v => new { v.Id, v.VersionNo, v.IsPublished, v.ChangeSummary, v.CreatedBy, v.PublishedBy, v.PublishedAt, v.CreatedAt })
             .ToListAsync();
         return new
         {
-            f.Id, f.Code, f.Title, f.Description, f.Category, f.Status, f.PublicSlug, f.Version,
+            f.Id, f.Code, f.Title, f.Description, f.Category, f.CategoryId, f.OrgUnitId, f.DefaultWorkflowId,
+            f.RequireAuthSubmit, f.RequirePiiConsent, f.AllowPublicTracking,
+            f.Status, f.PublicSlug, f.Version, f.ActiveVersionId,
             f.CreatedBy, f.CreatedAt, f.UpdatedAt, f.PublishedAt,
             fields = ParseSchema(f.SchemaJson),
+            versions,
             submissions = subs
         };
     }
+
+    public async Task<object?> GetFormVersionsAsync(long id)
+    {
+        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (f is null) return null;
+        var versions = await db.FormVersions.Where(v => v.OrgId == Org && v.FormId == f.Id)
+            .OrderByDescending(v => v.VersionNo)
+            .ToListAsync();
+        return new
+        {
+            formId = f.Id,
+            f.Code,
+            f.ActiveVersionId,
+            items = versions.Select(v => new
+            {
+                v.Id, v.VersionNo, v.IsPublished, v.ChangeSummary, v.CreatedBy, v.PublishedBy, v.PublishedAt, v.CreatedAt,
+                fieldCount = ParseSchema(v.SchemaJson).Count,
+                fields = ParseSchema(v.SchemaJson)
+            })
+        };
+    }
+
+    private static List<FormFieldDef> NormalizeFields(IEnumerable<FormFieldDef> rawFields) =>
+        rawFields.Select(f => new FormFieldDef(
+            string.IsNullOrWhiteSpace(f.Name) ? Slugify(f.Label) : f.Name.Trim(),
+            f.Label.Trim(),
+            string.IsNullOrWhiteSpace(f.Type) ? "text" : f.Type.Trim().ToLowerInvariant(),
+            f.Required,
+            f.Options,
+            f.Placeholder,
+            f.Pattern,
+            f.ErrorMessage,
+            f.Min,
+            f.Max,
+            f.VisibleWhen,
+            f.RequiredWhen,
+            f.LookupCode,
+            f.Formula,
+            f.IsPii,
+            f.DefaultValue
+        )).ToList();
 
     public async Task<object> CreateFormAsync(CreateDynamicFormDto dto, string? actor = null)
     {
@@ -256,14 +428,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         while (await db.DynamicForms.AnyAsync(f => f.PublicSlug == slug))
             slug = $"{baseSlug}-{++n}";
 
-        var cleanFields = dto.Fields.Select(f => new FormFieldDef(
-            string.IsNullOrWhiteSpace(f.Name) ? Slugify(f.Label) : f.Name.Trim(),
-            f.Label.Trim(),
-            string.IsNullOrWhiteSpace(f.Type) ? "text" : f.Type.Trim().ToLowerInvariant(),
-            f.Required,
-            f.Options,
-            f.Placeholder
-        )).ToList();
+        var cleanFields = NormalizeFields(dto.Fields);
+        var schemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts);
+        var creator = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
 
         var form = new DynamicForm
         {
@@ -272,50 +439,126 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             Title = dto.Title.Trim(),
             Description = dto.Description?.Trim(),
             Category = string.IsNullOrWhiteSpace(dto.Category) ? "Nghiệp vụ" : dto.Category.Trim(),
-            SchemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts),
+            CategoryId = dto.CategoryId,
+            OrgUnitId = dto.OrgUnitId,
+            DefaultWorkflowId = dto.DefaultWorkflowId,
+            RequireAuthSubmit = dto.RequireAuthSubmit,
+            RequirePiiConsent = dto.RequirePiiConsent,
+            SchemaJson = schemaJson,
             Status = "Draft",
             PublicSlug = slug,
             Version = 1,
-            CreatedBy = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim(),
+            CreatedBy = creator,
             CreatedAt = DateTime.Now,
             UpdatedAt = DateTime.Now
         };
         db.DynamicForms.Add(form);
         await db.SaveChangesAsync();
-        return new { form.Id, form.Code, form.Title, form.PublicSlug, form.Status, fields = cleanFields };
+
+        var ver = new FormVersion
+        {
+            OrgId = Org,
+            FormId = form.Id,
+            VersionNo = 1,
+            SchemaJson = schemaJson,
+            ChangeSummary = "Khởi tạo phiên bản v1",
+            IsPublished = false,
+            CreatedBy = creator,
+            CreatedAt = DateTime.Now
+        };
+        db.FormVersions.Add(ver);
+        await db.SaveChangesAsync();
+        form.ActiveVersionId = ver.Id;
+        await db.SaveChangesAsync();
+
+        return new { form.Id, form.Code, form.Title, form.PublicSlug, form.Status, form.Version, form.ActiveVersionId, fields = cleanFields };
     }
 
-    public async Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto)
+    public async Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null)
     {
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (f is null) return null;
         if (!string.IsNullOrWhiteSpace(dto.Title)) f.Title = dto.Title.Trim();
         if (dto.Description != null) f.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         if (!string.IsNullOrWhiteSpace(dto.Category)) f.Category = dto.Category.Trim();
+        if (dto.CategoryId.HasValue) f.CategoryId = dto.CategoryId;
+        if (dto.OrgUnitId.HasValue) f.OrgUnitId = dto.OrgUnitId;
+        if (dto.DefaultWorkflowId.HasValue) f.DefaultWorkflowId = dto.DefaultWorkflowId;
+        if (dto.RequireAuthSubmit.HasValue) f.RequireAuthSubmit = dto.RequireAuthSubmit.Value;
+        if (dto.RequirePiiConsent.HasValue) f.RequirePiiConsent = dto.RequirePiiConsent.Value;
+
         if (dto.Fields != null && dto.Fields.Count > 0)
         {
-            var cleanFields = dto.Fields.Select(x => new FormFieldDef(
-                string.IsNullOrWhiteSpace(x.Name) ? Slugify(x.Label) : x.Name.Trim(),
-                x.Label.Trim(),
-                string.IsNullOrWhiteSpace(x.Type) ? "text" : x.Type.Trim().ToLowerInvariant(),
-                x.Required, x.Options, x.Placeholder)).ToList();
+            var cleanFields = NormalizeFields(dto.Fields);
             f.SchemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts);
         }
-        if (f.Status == "Published") f.Version += 1;
+
+        var editor = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
+        if (f.Status == "Published")
+        {
+            f.Version += 1;
+            var newVer = new FormVersion
+            {
+                OrgId = Org,
+                FormId = f.Id,
+                VersionNo = f.Version,
+                SchemaJson = f.SchemaJson,
+                ConditionalRulesJson = f.ConditionalRulesJson,
+                ValidationRulesJson = f.ValidationRulesJson,
+                ChangeSummary = string.IsNullOrWhiteSpace(dto.ChangeSummary) ? $"Cập nhật cấu trúc phiên bản v{f.Version}" : dto.ChangeSummary.Trim(),
+                IsPublished = true,
+                CreatedBy = editor,
+                PublishedBy = editor,
+                PublishedAt = DateTime.Now,
+                CreatedAt = DateTime.Now
+            };
+            db.FormVersions.Add(newVer);
+            await db.SaveChangesAsync();
+            f.ActiveVersionId = newVer.Id;
+        }
+        else
+        {
+            var curVer = await db.FormVersions.FirstOrDefaultAsync(v => v.FormId == f.Id && v.VersionNo == f.Version);
+            if (curVer != null)
+            {
+                curVer.SchemaJson = f.SchemaJson;
+                curVer.ChangeSummary = dto.ChangeSummary ?? curVer.ChangeSummary;
+            }
+        }
+
         f.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
-        return new { f.Id, f.Code, f.Title, f.Status, f.Version, fields = ParseSchema(f.SchemaJson) };
+        return new { f.Id, f.Code, f.Title, f.Category, f.DefaultWorkflowId, f.Status, f.Version, f.ActiveVersionId, fields = ParseSchema(f.SchemaJson) };
     }
 
-    public async Task<object?> PublishFormAsync(long id)
+    public async Task<object?> PublishFormAsync(long id, string? actor = null)
     {
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (f is null) return null;
         f.Status = "Published";
         f.PublishedAt = DateTime.Now;
         f.UpdatedAt = DateTime.Now;
+
+        var ver = await db.FormVersions.OrderByDescending(v => v.VersionNo).FirstOrDefaultAsync(v => v.FormId == f.Id);
+        if (ver != null)
+        {
+            ver.IsPublished = true;
+            ver.PublishedBy = actor ?? "admin";
+            ver.PublishedAt = DateTime.Now;
+            f.ActiveVersionId = ver.Id;
+        }
         await db.SaveChangesAsync();
-        return new { f.Id, f.Code, f.PublicSlug, f.Status, f.PublishedAt };
+        return new { f.Id, f.Code, f.PublicSlug, f.Status, f.Version, f.PublishedAt };
+    }
+
+    public async Task<object?> SuspendFormAsync(long id)
+    {
+        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (f is null) return null;
+        f.Status = "Suspended";
+        f.UpdatedAt = DateTime.Now;
+        await db.SaveChangesAsync();
+        return new { f.Id, f.Code, f.Status };
     }
 
     public async Task<object?> ArchiveFormAsync(long id)
@@ -333,11 +576,126 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         slug = (slug ?? "").Trim().ToLowerInvariant();
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.PublicSlug == slug && x.Status == "Published");
         if (f is null) return null;
+        var fields = ParseSchema(f.SchemaJson);
+
+        // Hydrate LookupMaster options if any field references a LookupCode
+        var lookupCodes = fields.Where(x => !string.IsNullOrWhiteSpace(x.LookupCode)).Select(x => x.LookupCode!).Distinct().ToList();
+        var lookupItems = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
+        if (lookupCodes.Count > 0)
+        {
+            var datasets = await db.LookupDatasets.Where(d => d.OrgId == f.OrgId && lookupCodes.Contains(d.Code)).ToListAsync();
+            var dsIds = datasets.Select(d => d.Id).ToList();
+            var items = await db.LookupItems.Where(i => i.OrgId == f.OrgId && dsIds.Contains(i.DatasetId) && i.IsActive).OrderBy(i => i.SortOrder).ToListAsync();
+            foreach (var ds in datasets)
+                lookupItems[ds.Code] = items.Where(i => i.DatasetId == ds.Id).Select(i => (object)new { i.ItemCode, i.Label, i.ExtraValue }).ToList();
+        }
+
         return new
         {
-            f.Id, f.Code, f.Title, f.Description, f.Category, f.PublicSlug, f.Version, f.PublishedAt,
-            fields = ParseSchema(f.SchemaJson)
+            f.Id, f.Code, f.Title, f.Description, f.Category, f.PublicSlug, f.Version,
+            f.RequirePiiConsent, f.AllowPublicTracking, f.PublishedAt,
+            fields,
+            lookups = lookupItems
         };
+    }
+
+    private static bool EvalCondition(FieldConditionRule? rule, Dictionary<string, JsonElement> payload)
+    {
+        if (rule is null || string.IsNullOrWhiteSpace(rule.Field)) return true;
+        if (!payload.TryGetValue(rule.Field, out var el) || el.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return rule.Op == "neq";
+
+        var strVal = el.ValueKind switch
+        {
+            JsonValueKind.True => "true",
+            JsonValueKind.False => "false",
+            JsonValueKind.String => el.GetString() ?? "",
+            _ => el.ToString()
+        };
+
+        if (rule.Op is "gt" or "gte" or "lt" or "lte")
+        {
+            if (double.TryParse(strVal, out var actual) && double.TryParse(rule.Value, out var target))
+            {
+                return rule.Op switch
+                {
+                    "gt" => actual > target,
+                    "gte" => actual >= target,
+                    "lt" => actual < target,
+                    "lte" => actual <= target,
+                    _ => false
+                };
+            }
+            return false;
+        }
+
+        return rule.Op switch
+        {
+            "eq" => string.Equals(strVal, rule.Value, StringComparison.OrdinalIgnoreCase),
+            "neq" => !string.Equals(strVal, rule.Value, StringComparison.OrdinalIgnoreCase),
+            "contains" => strVal.Contains(rule.Value ?? "", StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
+    }
+
+    private static void ValidatePayloadAgainstSchema(List<FormFieldDef> schema, Dictionary<string, JsonElement> payload)
+    {
+        foreach (var field in schema)
+        {
+            if (field.VisibleWhen != null && !EvalCondition(field.VisibleWhen, payload))
+                continue;
+
+            bool isRequired = field.Required || (field.RequiredWhen != null && EvalCondition(field.RequiredWhen, payload));
+            payload.TryGetValue(field.Name, out var val);
+            bool isEmpty = val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
+                || (val.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(val.GetString()));
+
+            if (isRequired && isEmpty)
+                throw new InvalidOperationException($"Thiếu trường bắt buộc: {field.Label}.");
+
+            if (isEmpty) continue;
+
+            if (field.Type is "number" or "currency")
+            {
+                double num = val.ValueKind == JsonValueKind.Number
+                    ? val.GetDouble()
+                    : (double.TryParse(val.ToString(), out var parsed) ? parsed : throw new InvalidOperationException($"Trường '{field.Label}' phải là số hợp lệ."));
+                if (field.Min.HasValue && num < field.Min.Value)
+                    throw new InvalidOperationException($"Trường '{field.Label}' không được nhỏ hơn {field.Min.Value}.");
+                if (field.Max.HasValue && num > field.Max.Value)
+                    throw new InvalidOperationException($"Trường '{field.Label}' không được lớn hơn {field.Max.Value}.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(field.Pattern) && val.ValueKind == JsonValueKind.String)
+            {
+                var s = val.GetString() ?? "";
+                try
+                {
+                    if (!Regex.IsMatch(s, field.Pattern, RegexOptions.None, TimeSpan.FromMilliseconds(100)))
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(field.ErrorMessage)
+                            ? $"Trường '{field.Label}' không đúng định dạng quy định."
+                            : field.ErrorMessage);
+                }
+                catch (RegexMatchTimeoutException) { }
+            }
+        }
+    }
+
+    private static decimal? ExtractNormalizedAmount(Dictionary<string, JsonElement> payload)
+    {
+        foreach (var key in new[] { "amount", "discountAmount", "paidAmount", "totalAmount" })
+        {
+            if (payload.TryGetValue(key, out var el))
+            {
+                if (el.ValueKind == JsonValueKind.Number && el.TryGetDecimal(out var d)) return d;
+                if (el.ValueKind == JsonValueKind.String && decimal.TryParse(el.GetString(), out var ds)) return ds;
+            }
+        }
+        if (payload.TryGetValue("totalCny", out var cnyEl))
+        {
+            if (cnyEl.ValueKind == JsonValueKind.Number && cnyEl.TryGetDecimal(out var cny)) return cny * 3550m;
+        }
+        return null;
     }
 
     public async Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto)
@@ -347,43 +705,211 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (f is null) return null;
         if (string.IsNullOrWhiteSpace(dto.SubmitterName))
             throw new InvalidOperationException("Cần nhập Họ và tên người nộp hồ sơ.");
+        if (f.RequirePiiConsent && !dto.ConsentAccepted)
+            throw new InvalidOperationException("Vui lòng xác nhận đồng ý xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.");
 
         var schema = ParseSchema(f.SchemaJson);
         var payload = dto.Data ?? new Dictionary<string, JsonElement>();
-        foreach (var field in schema.Where(x => x.Required))
-        {
-            if (!payload.TryGetValue(field.Name, out var val) || val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-                throw new InvalidOperationException($"Thiếu trường bắt buộc: {field.Label}.");
-            if (val.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(val.GetString()))
-                throw new InvalidOperationException($"Thiếu trường bắt buộc: {field.Label}.");
-        }
+        if (!dto.SaveAsDraft)
+            ValidatePayloadAgainstSchema(schema, payload);
 
         var seq = await db.FormSubmissions.CountAsync(s => s.OrgId == f.OrgId) + 1;
         var code = $"SUB-{DateTime.Today:yyyyMMdd}-{seq:0000}";
         while (await db.FormSubmissions.AnyAsync(s => s.OrgId == f.OrgId && s.SubmissionCode == code))
             code = $"SUB-{DateTime.Today:yyyyMMdd}-{++seq:0000}";
 
+        var dataJson = JsonSerializer.Serialize(payload, JsonOpts);
+        var payloadHash = Sha256Hex(dataJson);
+        var trackingToken = Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+
+        var wfSteps = f.DefaultWorkflowId.HasValue
+            ? await db.WorkflowSteps.Where(w => w.WorkflowId == f.DefaultWorkflowId.Value).OrderBy(w => w.StepNo).ToListAsync()
+            : [];
+
+        string initialStatus = dto.SaveAsDraft
+            ? "Draft"
+            : (wfSteps.Count > 0 ? "Level1Review" : "Pending");
+
+        int totalSteps = Math.Max(1, wfSteps.Count);
+        int slaHours = wfSteps.FirstOrDefault()?.SlaHours ?? 24;
+        var now = DateTime.Now;
+
         var sub = new FormSubmission
         {
             OrgId = f.OrgId,
             FormId = f.Id,
+            FormVersionId = f.ActiveVersionId,
+            OrgUnitId = f.OrgUnitId,
+            WorkflowId = f.DefaultWorkflowId,
             SubmissionCode = code,
             SubmitterName = dto.SubmitterName.Trim(),
             SubmitterEmail = string.IsNullOrWhiteSpace(dto.SubmitterEmail) ? null : dto.SubmitterEmail.Trim(),
-            DataJson = JsonSerializer.Serialize(payload, JsonOpts),
-            Status = "Pending",
-            SubmittedAt = DateTime.Now
+            DataJson = dataJson,
+            Status = initialStatus,
+            CurrentStepNo = dto.SaveAsDraft ? 0 : 1,
+            TotalSteps = totalSteps,
+            Priority = "Normal",
+            DueAt = now.AddHours(slaHours),
+            NormalizedAmountVnd = ExtractNormalizedAmount(payload),
+            CurrencyCode = payload.ContainsKey("totalCny") ? "CNY" : "VND",
+            TrackingTokenHash = Sha256Hex(trackingToken),
+            PayloadSha256 = payloadHash,
+            ConsentedAt = dto.ConsentAccepted ? now : null,
+            ConsentVersion = dto.ConsentAccepted ? "PDPD-2026.1" : null,
+            SubmittedAt = now
         };
         db.FormSubmissions.Add(sub);
         await db.SaveChangesAsync();
-        return new { sub.Id, sub.SubmissionCode, formCode = f.Code, formTitle = f.Title, sub.Status, sub.SubmittedAt };
+
+        if (!dto.SaveAsDraft)
+        {
+            if (wfSteps.Count > 0)
+            {
+                foreach (var st in wfSteps)
+                {
+                    db.ApprovalTasks.Add(new SubmissionApprovalTask
+                    {
+                        OrgId = f.OrgId,
+                        SubmissionId = sub.Id,
+                        StepNo = st.StepNo,
+                        StepName = st.StepName,
+                        AssignedTo = st.ApproverTarget,
+                        Status = st.StepNo == 1 ? "Pending" : "Waiting",
+                        DueAt = now.AddHours(st.SlaHours)
+                    });
+                }
+            }
+            else
+            {
+                db.ApprovalTasks.Add(new SubmissionApprovalTask
+                {
+                    OrgId = f.OrgId,
+                    SubmissionId = sub.Id,
+                    StepNo = 1,
+                    StepName = "Thẩm định & Phê duyệt",
+                    AssignedTo = "admin@minisso.dev",
+                    Status = "Pending",
+                    DueAt = now.AddHours(24)
+                });
+            }
+
+            var entryHash = Sha256Hex($"GENESIS|{sub.SubmissionCode}|Submit|{payloadHash}");
+            db.AuditLogs.Add(new SubmissionAuditLog
+            {
+                OrgId = f.OrgId,
+                SubmissionId = sub.Id,
+                Action = "Submit",
+                FromStatus = "Draft",
+                ToStatus = initialStatus,
+                ActorEmail = sub.SubmitterEmail ?? sub.SubmitterName,
+                ActorRole = "Submitter",
+                DetailJson = JsonSerializer.Serialize(new { formCode = f.Code, trackingToken }),
+                PayloadSha256 = payloadHash,
+                PrevHash = "GENESIS",
+                EntryHash = entryHash,
+                CreatedAt = now
+            });
+            await db.SaveChangesAsync();
+        }
+
+        return new
+        {
+            sub.Id,
+            sub.SubmissionCode,
+            trackingToken,
+            formCode = f.Code,
+            formTitle = f.Title,
+            sub.Status,
+            sub.CurrentStepNo,
+            sub.TotalSteps,
+            sub.DueAt,
+            sub.PayloadSha256,
+            sub.SubmittedAt
+        };
     }
 
-    public async Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null)
+    public async Task<object?> TrackPublicSubmissionAsync(string code)
     {
+        code = (code ?? "").Trim().ToUpperInvariant();
+        var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
+        if (s is null) return null;
+        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
+        var tasks = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id).OrderBy(t => t.StepNo)
+            .Select(t => new { t.StepNo, t.StepName, t.Status, t.DueAt, t.ActedAt, t.DecisionNote }).ToListAsync();
+        return new
+        {
+            s.SubmissionCode,
+            formCode = f?.Code ?? "—",
+            formTitle = f?.Title ?? "—",
+            s.SubmitterName,
+            s.Status,
+            s.CurrentStepNo,
+            s.TotalSteps,
+            s.ReviewNote,
+            s.DueAt,
+            s.SubmittedAt,
+            s.ReviewedAt,
+            fields = f != null ? ParseSchema(f.SchemaJson) : [],
+            data = s.Status == "ReturnedForRevision" ? ParseData(s.DataJson) : new Dictionary<string, object?>(),
+            tasks
+        };
+    }
+
+    public async Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note)
+    {
+        code = (code ?? "").Trim().ToUpperInvariant();
+        var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
+        if (s is null) return null;
+        if (s.Status is not ("ReturnedForRevision" or "Draft"))
+            throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} ở trạng thái {s.Status}, không thể nộp bổ sung.");
+
+        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
+        if (f != null)
+            ValidatePayloadAgainstSchema(ParseSchema(f.SchemaJson), updatedData);
+
+        var fromStatus = s.Status;
+        var json = JsonSerializer.Serialize(updatedData, JsonOpts);
+        s.DataJson = json;
+        s.PayloadSha256 = Sha256Hex(json);
+        s.ResubmitCount += 1;
+        s.Status = s.CurrentStepNo >= 2 ? "Level2Review" : "Level1Review";
+        s.ReviewNote = string.IsNullOrWhiteSpace(note) ? "Người nộp đã bổ sung hồ sơ" : note.Trim();
+
+        var curTask = await db.ApprovalTasks.FirstOrDefaultAsync(t => t.SubmissionId == s.Id && t.StepNo == Math.Max(1, s.CurrentStepNo));
+        if (curTask != null)
+        {
+            curTask.Status = "Pending";
+            curTask.DueAt = DateTime.Now.AddHours(24);
+        }
+
+        await AppendAuditAsync(s, "Resubmit", fromStatus, s.Status, s.SubmitterEmail ?? s.SubmitterName, "Submitter", note);
+        await db.SaveChangesAsync();
+        return new { s.Id, s.SubmissionCode, s.Status, s.ResubmitCount };
+    }
+
+    public async Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null)
+    {
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 200);
         var query = db.FormSubmissions.Where(s => s.OrgId == Org);
         if (formId.HasValue) query = query.Where(s => s.FormId == formId.Value);
-        if (!string.IsNullOrWhiteSpace(status)) query = query.Where(s => s.Status == status.Trim());
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            var st = status.Trim();
+            if (st == "ACTIVE_PENDING")
+                query = query.Where(s => s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Level1Review" || s.Status == "Level2Review" || s.Status == "Escalated" || s.Status == "ReturnedForRevision");
+            else
+                query = query.Where(s => s.Status == st);
+        }
+        if (!string.IsNullOrWhiteSpace(inboxFor))
+        {
+            var myPendingSubIds = await db.ApprovalTasks
+                .Where(t => t.OrgId == Org && (t.Status == "Pending" || t.Status == "Escalated"))
+                .Select(t => t.SubmissionId)
+                .Distinct()
+                .ToListAsync();
+            query = query.Where(s => myPendingSubIds.Contains(s.Id) || s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Level1Review" || s.Status == "Level2Review" || s.Status == "Escalated");
+        }
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -392,7 +918,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 : query.Where(s => EF.Functions.Like(s.SubmissionCode, pat) || EF.Functions.Like(s.SubmitterName, pat) || (s.SubmitterEmail != null && EF.Functions.Like(s.SubmitterEmail, pat)));
         }
 
-        var subs = await query.OrderByDescending(s => s.Id).Take(200).ToListAsync();
+        var totalCount = await query.CountAsync();
+        var subs = await query.OrderByDescending(s => s.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToDictionaryAsync(f => f.Id);
 
         var items = subs.Select(s =>
@@ -400,15 +927,17 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             forms.TryGetValue(s.FormId, out var form);
             return new
             {
-                s.Id, s.SubmissionCode, s.FormId,
+                s.Id, s.SubmissionCode, s.FormId, s.FormVersionId,
                 formCode = form?.Code ?? "—",
                 formTitle = form?.Title ?? "—",
                 s.SubmitterName, s.SubmitterEmail, s.Status,
+                s.CurrentStepNo, s.TotalSteps, s.Priority, s.DueAt,
+                s.NormalizedAmountVnd, s.CurrencyCode, s.ResubmitCount,
                 s.Reviewer, s.ReviewNote, s.SubmittedAt, s.ReviewedAt
             };
         }).ToList();
 
-        return new { count = items.Count, items };
+        return new { count = items.Count, totalCount, page, pageSize, items };
     }
 
     public async Task<object?> GetSubmissionAsync(long id)
@@ -416,31 +945,245 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (s is null) return null;
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == s.FormId);
+
+        string schemaJson = f?.SchemaJson ?? "[]";
+        if (s.FormVersionId.HasValue)
+        {
+            var fv = await db.FormVersions.FirstOrDefaultAsync(v => v.Id == s.FormVersionId.Value);
+            if (fv != null) schemaJson = fv.SchemaJson;
+        }
+
+        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org && t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
+        var audits = await db.AuditLogs.Where(a => a.OrgId == Org && a.SubmissionId == s.Id).OrderBy(a => a.CreatedAt).ToListAsync();
+
         return new
         {
-            s.Id, s.SubmissionCode, s.FormId,
+            s.Id, s.SubmissionCode, s.FormId, s.FormVersionId, s.WorkflowId,
             formCode = f?.Code ?? "—",
             formTitle = f?.Title ?? "—",
-            fields = f != null ? ParseSchema(f.SchemaJson) : [],
+            fields = ParseSchema(schemaJson),
             data = ParseData(s.DataJson),
             s.SubmitterName, s.SubmitterEmail, s.Status,
-            s.Reviewer, s.ReviewNote, s.SubmittedAt, s.ReviewedAt
+            s.CurrentStepNo, s.TotalSteps, s.Priority, s.DueAt,
+            s.NormalizedAmountVnd, s.CurrencyCode, s.ResubmitCount, s.PayloadSha256,
+            s.Reviewer, s.ReviewNote, s.VoidedBy, s.VoidReason, s.VoidedAt,
+            s.SubmittedAt, s.ReviewedAt,
+            tasks,
+            auditTrail = audits
         };
     }
 
     public async Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null)
     {
+        return await ActSubmissionAsync(id, new SubmissionActionDto(dto.Approve ? "Approve" : "Reject", dto.Note), actor);
+    }
+
+    public async Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null)
+    {
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (s is null) return null;
-        if (s.Status != "Pending")
+
+        var act = (dto.Action ?? "Approve").Trim();
+        var actorEmail = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
+        var fromStatus = s.Status;
+        var now = DateTime.Now;
+
+        if (act.Equals("Submit", StringComparison.OrdinalIgnoreCase))
+        {
+            if (s.Status != "Draft") throw new InvalidOperationException("Chỉ hồ sơ Nháp mới có thể gửi duyệt.");
+            s.Status = s.TotalSteps > 1 ? "Level1Review" : "Submitted";
+            s.CurrentStepNo = 1;
+            s.SubmittedAt = now;
+            await AppendAuditAsync(s, "Submit", fromStatus, s.Status, actorEmail, "Submitter", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("Void", StringComparison.OrdinalIgnoreCase))
+        {
+            if (s.Status != "Approved") throw new InvalidOperationException("Chỉ có thể thu hồi (Void) hồ sơ Đã phê duyệt.");
+            if (string.IsNullOrWhiteSpace(dto.Note)) throw new InvalidOperationException("Thu hồi quyết định bắt buộc nhập lý do.");
+            s.Status = "Voided";
+            s.VoidedBy = actorEmail;
+            s.VoidReason = dto.Note.Trim();
+            s.VoidedAt = now;
+            await AppendAuditAsync(s, "Void", fromStatus, s.Status, actorEmail, "FinanceController", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("Withdraw", StringComparison.OrdinalIgnoreCase))
+        {
+            if (s.Status is "Approved" or "Rejected" or "Voided")
+                throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} đã đóng ({s.Status}), không thể rút.");
+            s.Status = "Withdrawn";
+            s.ReviewNote = dto.Note?.Trim();
+            await AppendAuditAsync(s, "Withdraw", fromStatus, s.Status, actorEmail, "Submitter", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("Resubmit", StringComparison.OrdinalIgnoreCase))
+        {
+            if (s.Status is not ("ReturnedForRevision" or "Draft"))
+                throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} không ở trạng thái chờ bổ sung.");
+            if (dto.UpdatedData != null && dto.UpdatedData.Count > 0)
+            {
+                var json = JsonSerializer.Serialize(dto.UpdatedData, JsonOpts);
+                s.DataJson = json;
+                s.PayloadSha256 = Sha256Hex(json);
+            }
+            s.ResubmitCount += 1;
+            s.Status = s.CurrentStepNo >= 2 ? "Level2Review" : "Level1Review";
+            s.ReviewNote = dto.Note?.Trim();
+            var task = await db.ApprovalTasks.FirstOrDefaultAsync(t => t.SubmissionId == s.Id && t.StepNo == Math.Max(1, s.CurrentStepNo));
+            if (task != null) { task.Status = "Pending"; task.DueAt = now.AddHours(24); }
+            await AppendAuditAsync(s, "Resubmit", fromStatus, s.Status, actorEmail, "Submitter", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        // Review actions: Approve | Reject | ReturnForRevision | Escalate
+        if (s.Status is not ("Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated"))
             throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} đã xử lý ({s.Status}), không thể duyệt lại.");
 
-        s.Status = dto.Approve ? "Approved" : "Rejected";
-        s.Reviewer = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
-        s.ReviewNote = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
-        s.ReviewedAt = DateTime.Now;
-        await db.SaveChangesAsync();
-        return new { s.Id, s.SubmissionCode, s.Status, s.Reviewer, s.ReviewNote, s.ReviewedAt };
+        if (act.Equals("Approve", StringComparison.OrdinalIgnoreCase))
+        {
+            // Maker != Checker check
+            if (!string.IsNullOrWhiteSpace(s.SubmitterEmail) &&
+                string.Equals(s.SubmitterEmail, actorEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                bool allowSelf = s.WorkflowId.HasValue && await db.WorkflowDefinitions.Where(w => w.Id == s.WorkflowId.Value).Select(w => w.AllowSelfApproval).FirstOrDefaultAsync();
+                if (!allowSelf)
+                    throw new InvalidOperationException("Vi phạm kiểm soát kép (Maker != Checker): không được tự phê duyệt hồ sơ của chính mình.");
+            }
+
+            var tasks = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
+            var curTask = tasks.FirstOrDefault(t => t.Status is "Pending" or "Escalated") ?? tasks.FirstOrDefault(t => t.StepNo == Math.Max(1, s.CurrentStepNo));
+            if (curTask != null)
+            {
+                curTask.Status = "Approved";
+                curTask.ActedBy = actorEmail;
+                curTask.ActedAt = now;
+                curTask.DecisionNote = dto.Note?.Trim();
+            }
+
+            s.FirstActionAt ??= now;
+            s.Reviewer = actorEmail;
+            s.ReviewNote = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+
+            var nextTask = tasks.FirstOrDefault(t => t.Status == "Waiting");
+            if (nextTask != null)
+            {
+                nextTask.Status = "Pending";
+                nextTask.DueAt = now.AddHours(12);
+                s.CurrentStepNo = nextTask.StepNo;
+                s.TotalSteps = Math.Max(s.TotalSteps, tasks.Count);
+                s.Status = nextTask.StepNo == 2 ? "Level2Review" : $"Level{nextTask.StepNo}Review";
+                s.DueAt = nextTask.DueAt;
+            }
+            else
+            {
+                s.Status = "Approved";
+                s.FinalDecisionAt = now;
+                s.ReviewedAt = now;
+            }
+
+            await AppendAuditAsync(s, "Approve", fromStatus, s.Status, actorEmail, "Approver", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("ReturnForRevision", StringComparison.OrdinalIgnoreCase))
+        {
+            var curTask = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id && (t.Status == "Pending" || t.Status == "Escalated")).OrderBy(t => t.StepNo).FirstOrDefaultAsync();
+            if (curTask != null)
+            {
+                curTask.Status = "Returned";
+                curTask.ActedBy = actorEmail;
+                curTask.ActedAt = now;
+                curTask.DecisionNote = dto.Note?.Trim();
+                curTask.ReasonCode = dto.ReasonCode;
+            }
+            s.FirstActionAt ??= now;
+            s.Status = "ReturnedForRevision";
+            s.Reviewer = actorEmail;
+            s.ReviewNote = string.IsNullOrWhiteSpace(dto.Note) ? "Yêu cầu bổ sung hồ sơ" : dto.Note.Trim();
+            s.ReviewedAt = now;
+            if (dto.ReturnedFields != null) s.ReturnedFieldsJson = JsonSerializer.Serialize(dto.ReturnedFields, JsonOpts);
+            await AppendAuditAsync(s, "ReturnForRevision", fromStatus, s.Status, actorEmail, "Approver", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("Escalate", StringComparison.OrdinalIgnoreCase))
+        {
+            var curTask = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id && t.Status == "Pending").OrderBy(t => t.StepNo).FirstOrDefaultAsync();
+            if (curTask != null)
+            {
+                curTask.Status = "Escalated";
+                curTask.EscalatedAt = now;
+                curTask.DecisionNote = dto.Note?.Trim() ?? "Leo thang SLA lên cấp trên";
+            }
+            s.Status = "Escalated";
+            s.Priority = "Critical";
+            s.ReviewNote = dto.Note?.Trim() ?? s.ReviewNote;
+            await AppendAuditAsync(s, "Escalate", fromStatus, s.Status, actorEmail, "ProcessOwner", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        if (act.Equals("Reject", StringComparison.OrdinalIgnoreCase))
+        {
+            var curTask = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id && (t.Status == "Pending" || t.Status == "Escalated")).OrderBy(t => t.StepNo).FirstOrDefaultAsync();
+            if (curTask != null)
+            {
+                curTask.Status = "Rejected";
+                curTask.ActedBy = actorEmail;
+                curTask.ActedAt = now;
+                curTask.DecisionNote = dto.Note?.Trim();
+                curTask.ReasonCode = dto.ReasonCode;
+            }
+            s.FirstActionAt ??= now;
+            s.FinalDecisionAt = now;
+            s.Status = "Rejected";
+            s.Reviewer = actorEmail;
+            s.ReviewNote = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
+            s.ReviewedAt = now;
+            await AppendAuditAsync(s, "Reject", fromStatus, s.Status, actorEmail, "Approver", dto.Note);
+            await db.SaveChangesAsync();
+            return BuildSubResult(s);
+        }
+
+        throw new InvalidOperationException($"Hành động không hợp lệ: {act}");
+    }
+
+    private object BuildSubResult(FormSubmission s) => new
+    {
+        s.Id, s.SubmissionCode, s.Status, s.CurrentStepNo, s.TotalSteps,
+        s.Reviewer, s.ReviewNote, s.DueAt, s.ReviewedAt, s.VoidedBy, s.VoidReason
+    };
+
+    private async Task AppendAuditAsync(FormSubmission s, string action, string fromStatus, string toStatus, string actorEmail, string actorRole, string? note)
+    {
+        var prev = await db.AuditLogs.Where(a => a.SubmissionId == s.Id).OrderByDescending(a => a.Id).Select(a => a.EntryHash).FirstOrDefaultAsync() ?? "GENESIS";
+        var payloadHash = s.PayloadSha256 ?? Sha256Hex(s.DataJson);
+        var entryHash = Sha256Hex($"{prev}|{s.SubmissionCode}|{action}|{toStatus}|{actorEmail}");
+        db.AuditLogs.Add(new SubmissionAuditLog
+        {
+            OrgId = s.OrgId,
+            SubmissionId = s.Id,
+            Action = action,
+            FromStatus = fromStatus,
+            ToStatus = toStatus,
+            ActorEmail = actorEmail,
+            ActorRole = actorRole,
+            DetailJson = JsonSerializer.Serialize(new { note = note ?? "" }),
+            PayloadSha256 = payloadHash,
+            PrevHash = prev,
+            EntryHash = entryHash,
+            CreatedAt = DateTime.Now
+        });
     }
 
     public async Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId)
