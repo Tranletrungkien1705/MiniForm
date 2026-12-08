@@ -13,6 +13,9 @@ public record OrgDto(string OrgCode, string Name, string? TaxCode, string PlanTi
 public record LookupDatasetDto(string Code, string Name, string SourceType = "Static", bool IsActive = true);
 public record LookupItemDto(string ItemCode, string Label, string? ExtraValue, int SortOrder = 0, bool IsActive = true);
 public record DelegationDto(string DelegationCode, string DelegatorEmail, string DelegateeEmail, string Scope, decimal MaxLimitVnd, DateTime ValidFrom, DateTime ValidTo, string? Reason, string Status = "Active");
+public record AuthorityMatrixDto(string RuleCode, string ScopeType, long? OrgUnitId, string CurrencyCode, decimal MinAmount, decimal MaxAmount, decimal? MaxDiscountPercent, string RequiredRole, long? WorkflowId, bool RequireDualSign, bool IsActive = true);
+public record WebhookEndpointDto(string EndpointCode, string TargetApp, string TargetUrl, string SubscribedEvents, int TimeoutMs = 5000, bool IsActive = true);
+public record MemberRoleDto(string UserEmail, string DisplayName, long? OrgUnitId, string RoleName, decimal MaxApprovalLimitVnd, bool IsActive = true);
 
 public interface IMasterAndBiService
 {
@@ -40,6 +43,19 @@ public interface IMasterAndBiService
 
     Task<object> ListDelegationsAsync(string? q, int page, int pageSize);
     Task<object> UpsertDelegationAsync(long? id, DelegationDto dto);
+
+    Task<object> ListAuthorityMatricesAsync(string? q, int page, int pageSize);
+    Task<object> UpsertAuthorityMatrixAsync(long? id, AuthorityMatrixDto dto);
+    Task<bool> DeleteAuthorityMatrixAsync(long id);
+
+    Task<object> ListWebhooksAsync(string? q, int page, int pageSize);
+    Task<object> UpsertWebhookAsync(long? id, WebhookEndpointDto dto);
+    Task<bool> DeleteWebhookAsync(long id);
+    Task<object?> TestTriggerWebhookAsync(long id);
+
+    Task<object> ListMemberRolesAsync(string? q, int page, int pageSize);
+    Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto);
+    Task<bool> DeleteMemberRoleAsync(long id);
 
     Task<object> GetBiReportAsync(DateTime? from = null, DateTime? to = null, long? orgUnitId = null);
 }
@@ -443,6 +459,182 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         return entity;
     }
 
+    public async Task<object> ListAuthorityMatricesAsync(string? q, int page, int pageSize)
+    {
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
+        var query = db.AuthorityMatrices.Where(m => m.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(m => EF.Functions.ILike(m.RuleCode, pat) || EF.Functions.ILike(m.ScopeType, pat) || EF.Functions.ILike(m.RequiredRole, pat))
+                : query.Where(m => EF.Functions.Like(m.RuleCode, pat) || EF.Functions.Like(m.ScopeType, pat) || EF.Functions.Like(m.RequiredRole, pat));
+        }
+        var totalCount = await query.CountAsync();
+        var list = await query.OrderBy(m => m.MinAmount).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var units = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
+        var wfs = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var items = list.Select(m => new
+        {
+            m.Id, m.RuleCode, m.ScopeType, m.OrgUnitId,
+            orgUnitName = m.OrgUnitId.HasValue && units.TryGetValue(m.OrgUnitId.Value, out var un) ? un : "Toàn công ty",
+            m.CurrencyCode, m.MinAmount, m.MaxAmount, m.MaxDiscountPercent, m.RequiredRole,
+            m.WorkflowId,
+            workflowName = m.WorkflowId.HasValue && wfs.TryGetValue(m.WorkflowId.Value, out var wn) ? wn : "Mặc định biểu mẫu",
+            m.RequireDualSign, m.IsActive
+        }).ToList();
+        return new { totalCount, page, pageSize, items };
+    }
+
+    public async Task<object> UpsertAuthorityMatrixAsync(long? id, AuthorityMatrixDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.RuleCode)) throw new InvalidOperationException("Cần nhập Mã quy tắc thẩm quyền.");
+        var code = dto.RuleCode.Trim().ToUpperInvariant();
+        ApprovalAuthorityMatrix? entity = id.HasValue ? await db.AuthorityMatrices.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (entity == null)
+        {
+            if (await db.AuthorityMatrices.AnyAsync(x => x.OrgId == Org && x.RuleCode == code))
+                throw new InvalidOperationException($"Mã quy tắc {code} đã tồn tại.");
+            entity = new ApprovalAuthorityMatrix { OrgId = Org };
+            db.AuthorityMatrices.Add(entity);
+        }
+        entity.RuleCode = code;
+        entity.ScopeType = string.IsNullOrWhiteSpace(dto.ScopeType) ? "Expense" : dto.ScopeType.Trim();
+        entity.OrgUnitId = dto.OrgUnitId;
+        entity.CurrencyCode = string.IsNullOrWhiteSpace(dto.CurrencyCode) ? "VND" : dto.CurrencyCode.Trim().ToUpperInvariant();
+        entity.MinAmount = Math.Max(0m, dto.MinAmount);
+        entity.MaxAmount = Math.Max(0m, dto.MaxAmount);
+        entity.MaxDiscountPercent = dto.MaxDiscountPercent;
+        entity.RequiredRole = string.IsNullOrWhiteSpace(dto.RequiredRole) ? "DepartmentApprover" : dto.RequiredRole.Trim();
+        entity.WorkflowId = dto.WorkflowId;
+        entity.RequireDualSign = dto.RequireDualSign;
+        entity.IsActive = dto.IsActive;
+        await db.SaveChangesAsync();
+        return entity;
+    }
+
+    public async Task<bool> DeleteAuthorityMatrixAsync(long id)
+    {
+        var e = await db.AuthorityMatrices.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e == null) return false;
+        db.AuthorityMatrices.Remove(e);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<object> ListWebhooksAsync(string? q, int page, int pageSize)
+    {
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
+        var query = db.WebhookEndpoints.Where(w => w.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(w => EF.Functions.ILike(w.EndpointCode, pat) || EF.Functions.ILike(w.TargetApp, pat) || EF.Functions.ILike(w.TargetUrl, pat))
+                : query.Where(w => EF.Functions.Like(w.EndpointCode, pat) || EF.Functions.Like(w.TargetApp, pat) || EF.Functions.Like(w.TargetUrl, pat));
+        }
+        var totalCount = await query.CountAsync();
+        var items = await query.OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        return new { totalCount, page, pageSize, items };
+    }
+
+    public async Task<object> UpsertWebhookAsync(long? id, WebhookEndpointDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.EndpointCode) || string.IsNullOrWhiteSpace(dto.TargetUrl))
+            throw new InvalidOperationException("Cần nhập Mã Webhook và Target URL.");
+        var code = dto.EndpointCode.Trim().ToUpperInvariant();
+        WebhookEndpoint? entity = id.HasValue ? await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (entity == null)
+        {
+            if (await db.WebhookEndpoints.AnyAsync(x => x.OrgId == Org && x.EndpointCode == code))
+                throw new InvalidOperationException($"Mã Webhook {code} đã tồn tại.");
+            entity = new WebhookEndpoint { OrgId = Org };
+            db.WebhookEndpoints.Add(entity);
+        }
+        entity.EndpointCode = code;
+        entity.TargetApp = string.IsNullOrWhiteSpace(dto.TargetApp) ? "MiniIntegration" : dto.TargetApp.Trim();
+        entity.TargetUrl = dto.TargetUrl.Trim();
+        entity.SubscribedEvents = string.IsNullOrWhiteSpace(dto.SubscribedEvents) ? "submission.approved,submission.voided" : dto.SubscribedEvents.Trim();
+        entity.TimeoutMs = Math.Clamp(dto.TimeoutMs, 500, 30000);
+        entity.IsActive = dto.IsActive;
+        await db.SaveChangesAsync();
+        return entity;
+    }
+
+    public async Task<bool> DeleteWebhookAsync(long id)
+    {
+        var e = await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e == null) return false;
+        db.WebhookEndpoints.Remove(e);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<object?> TestTriggerWebhookAsync(long id)
+    {
+        var w = await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (w == null) return null;
+        w.LastTriggeredAt = DateTime.Now;
+        w.SuccessRatePct = Math.Min(100m, Math.Round((w.SuccessRatePct * 9m + 100m) / 10m, 2));
+        await db.SaveChangesAsync();
+        return new { ok = true, w.Id, w.EndpointCode, w.TargetUrl, w.LastTriggeredAt, w.SuccessRatePct, message = $"Đã ghi nhận ping mô phỏng tới {w.TargetApp}." };
+    }
+
+    public async Task<object> ListMemberRolesAsync(string? q, int page, int pageSize)
+    {
+        page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
+        var query = db.MemberRoles.Where(m => m.OrgId == Org);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var pat = $"%{q.Trim()}%";
+            query = db.Database.IsNpgsql()
+                ? query.Where(m => EF.Functions.ILike(m.UserEmail, pat) || EF.Functions.ILike(m.DisplayName, pat) || EF.Functions.ILike(m.RoleName, pat))
+                : query.Where(m => EF.Functions.Like(m.UserEmail, pat) || EF.Functions.Like(m.DisplayName, pat) || EF.Functions.Like(m.RoleName, pat));
+        }
+        var totalCount = await query.CountAsync();
+        var list = await query.OrderByDescending(m => m.MaxApprovalLimitVnd).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var units = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
+        var items = list.Select(m => new
+        {
+            m.Id, m.UserEmail, m.DisplayName, m.OrgUnitId,
+            orgUnitName = m.OrgUnitId.HasValue && units.TryGetValue(m.OrgUnitId.Value, out var un) ? un : "Toàn công ty",
+            m.RoleName, m.MaxApprovalLimitVnd, m.IsActive, m.LastLoginAt
+        }).ToList();
+        return new { totalCount, page, pageSize, items };
+    }
+
+    public async Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.UserEmail) || string.IsNullOrWhiteSpace(dto.DisplayName))
+            throw new InvalidOperationException("Cần nhập Email và Họ tên thành viên.");
+        var email = dto.UserEmail.Trim().ToLowerInvariant();
+        TenantMemberRole? entity = id.HasValue ? await db.MemberRoles.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (entity == null)
+        {
+            if (await db.MemberRoles.AnyAsync(x => x.OrgId == Org && x.UserEmail == email))
+                throw new InvalidOperationException($"Email {email} đã có trong phân quyền.");
+            entity = new TenantMemberRole { OrgId = Org };
+            db.MemberRoles.Add(entity);
+        }
+        entity.UserEmail = email;
+        entity.DisplayName = dto.DisplayName.Trim();
+        entity.OrgUnitId = dto.OrgUnitId;
+        entity.RoleName = string.IsNullOrWhiteSpace(dto.RoleName) ? "DepartmentApprover" : dto.RoleName.Trim();
+        entity.MaxApprovalLimitVnd = Math.Max(0m, dto.MaxApprovalLimitVnd);
+        entity.IsActive = dto.IsActive;
+        await db.SaveChangesAsync();
+        return entity;
+    }
+
+    public async Task<bool> DeleteMemberRoleAsync(long id)
+    {
+        var e = await db.MemberRoles.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (e == null) return false;
+        db.MemberRoles.Remove(e);
+        await db.SaveChangesAsync();
+        return true;
+    }
+
     public async Task<object> GetBiReportAsync(DateTime? from = null, DateTime? to = null, long? orgUnitId = null)
     {
         var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToListAsync();
@@ -455,6 +647,8 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         var subIds = subs.Select(s => s.Id).ToHashSet();
         var tasks = (await db.ApprovalTasks.Where(t => t.OrgId == Org).ToListAsync()).Where(t => subIds.Contains(t.SubmissionId)).ToList();
         var members = await db.MemberRoles.Where(m => m.OrgId == Org).ToDictionaryAsync(m => m.UserEmail, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
+        var workflows = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var formMap = forms.ToDictionary(f => f.Id);
 
         var volumeByForm = forms.Select(f =>
         {
@@ -533,6 +727,90 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         int totalApproved = subs.Count(s => s.Status == "Approved");
         double firstPassYieldPct = totalApproved > 0 ? Math.Round(firstPassApproved * 100.0 / totalApproved, 1) : 100.0;
 
+        // SLA Completion Rate by Category & Workflow
+        var slaByCategory = subs
+            .GroupBy(s => formMap.TryGetValue(s.FormId, out var fm) ? fm.Category : "Khác")
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var comp = list.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
+                int okCnt = comp.Count(s => !s.DueAt.HasValue || s.ReviewedAt!.Value <= s.DueAt.Value);
+                int breach = list.Count(s => s.Status == "Escalated" || ((s.Status is "Pending" or "Submitted" or "Level1Review" or "Level2Review") && s.DueAt.HasValue && now > s.DueAt.Value));
+                return new
+                {
+                    category = g.Key,
+                    total = list.Count,
+                    completedCount = comp.Count,
+                    breachedCount = breach,
+                    slaCompletionRate = comp.Count > 0 ? Math.Round(okCnt * 100.0 / comp.Count, 1) : 100.0,
+                    avgTatHours = comp.Count > 0 ? Math.Round(comp.Average(s => Math.Max(0.2, (s.ReviewedAt!.Value - s.SubmittedAt).TotalHours)), 1) : 0.0
+                };
+            })
+            .OrderByDescending(x => x.total)
+            .ToList();
+
+        var slaByWorkflow = subs
+            .GroupBy(s => s.WorkflowId ?? 0)
+            .Select(g =>
+            {
+                var list = g.ToList();
+                var comp = list.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
+                int okCnt = comp.Count(s => !s.DueAt.HasValue || s.ReviewedAt!.Value <= s.DueAt.Value);
+                return new
+                {
+                    workflowId = g.Key,
+                    workflowName = g.Key > 0 && workflows.TryGetValue(g.Key, out var wn) ? wn : "1 cấp mặc định",
+                    total = list.Count,
+                    completedCount = comp.Count,
+                    slaCompletionRate = comp.Count > 0 ? Math.Round(okCnt * 100.0 / comp.Count, 1) : 100.0,
+                    avgTatHours = comp.Count > 0 ? Math.Round(comp.Average(s => Math.Max(0.2, (s.ReviewedAt!.Value - s.SubmittedAt).TotalHours)), 1) : 0.0
+                };
+            })
+            .OrderByDescending(x => x.total)
+            .ToList();
+
+        // Rejection / Return-for-Revision Pareto root causes
+        var retOrRej = subs.Where(s => s.Status is "Rejected" or "ReturnedForRevision" or "Voided").ToList();
+        var rejectionPareto = retOrRej
+            .GroupBy(s => string.IsNullOrWhiteSpace(s.ReviewNote) ? (s.VoidReason ?? (s.Status == "ReturnedForRevision" ? "Thiếu chứng từ / thông tin" : "Không đạt định mức")) : s.ReviewNote!.Trim())
+            .Select(g => new
+            {
+                reason = g.Key,
+                count = g.Count(),
+                pct = retOrRej.Count > 0 ? Math.Round(g.Count() * 100.0 / retOrRej.Count, 1) : 0.0
+            })
+            .OrderByDescending(x => x.count)
+            .Take(8)
+            .ToList();
+
+        // BC26 Serial / Template stock reconciliation
+        var templates = await db.Templates.Where(t => t.OrgId == Org).ToListAsync();
+        var issuedUsed = await db.Issued.CountAsync(i => i.OrgId == Org && i.Status == "Used");
+        var issuedCancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.Status == "Cancelled");
+        long totalRange = templates.Sum(t => Math.Max(0L, t.ToNo - t.FromNo + 1));
+        long totalRem = templates.Sum(t => Math.Max(0L, t.ToNo - t.NextNo + 1));
+        int lowStockCount = templates.Count(t => (t.ToNo - t.FromNo + 1) > 0 && ((t.ToNo - t.NextNo + 1) * 100.0 / (t.ToNo - t.FromNo + 1)) <= t.LowStockThresholdPct);
+        var bc26Reconciliation = new
+        {
+            totalTemplates = templates.Count,
+            activeTemplates = templates.Count(t => t.Status == "Active"),
+            closedTemplates = templates.Count(t => t.Status == "Closed"),
+            lowStockCount,
+            totalRange,
+            totalUsed = issuedUsed,
+            totalCancelled = issuedCancelled,
+            totalRemaining = totalRem,
+            usagePct = totalRange > 0 ? Math.Round((totalRange - totalRem) * 100.0 / totalRange, 1) : 0.0
+        };
+
+        var hooks = await db.WebhookEndpoints.Where(w => w.OrgId == Org).ToListAsync();
+        var webhookSummary = new
+        {
+            totalEndpoints = hooks.Count,
+            activeEndpoints = hooks.Count(h => h.IsActive),
+            avgSuccessRatePct = hooks.Count > 0 ? Math.Round((double)hooks.Average(h => h.SuccessRatePct), 1) : 100.0
+        };
+
         return new
         {
             kpis = new
@@ -552,7 +830,12 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             },
             volumeByForm,
             agingBuckets,
-            approverBottlenecks = approverGroups
+            approverBottlenecks = approverGroups,
+            slaByCategory,
+            slaByWorkflow,
+            rejectionPareto,
+            bc26Reconciliation,
+            webhookSummary
         };
     }
 }

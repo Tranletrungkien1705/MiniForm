@@ -57,7 +57,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
       return;
     }
     if (!saveAsDraft) {
-      const errs = validateFormFields(form.fields || [], values);
+      const errs = validateFormFields(form.fields || [], values, form.validationRules || []);
       setFieldErrors(errs);
       if (Object.keys(errs).length > 0) {
         setError('Vui lòng kiểm tra lại các trường thông tin còn thiếu hoặc sai định dạng.');
@@ -202,6 +202,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
 
             <DynamicFormRenderer
               fields={form.fields || []}
+              validationRules={form.validationRules || []}
               values={values}
               onChange={setValues}
               errors={fieldErrors}

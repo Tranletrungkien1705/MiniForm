@@ -611,3 +611,255 @@ export function DelegationsPage({ notify }) {
     </>
   );
 }
+
+export function AuthorityMatrixPage({ notify }) {
+  const [rows, setRows] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [workflows, setWorkflows] = useState([]);
+  const [orgUnits, setOrgUnits] = useState([]);
+  const [editing, setEditing] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/authority-matrix?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+      setRows(res.items || []);
+      setTotalCount(res.totalCount || 0);
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  useEffect(() => {
+    Promise.all([
+      apiFetch('/api/v1/masters/workflows?pageSize=100').catch(() => ({ items: [] })),
+      apiFetch('/api/v1/masters/org-units?pageSize=100').catch(() => ({ items: [] }))
+    ]).then(([w, u]) => { setWorkflows(w.items || []); setOrgUnits(u.items || []); });
+  }, []);
+
+  useEffect(() => { load(); }, [q, page, pageSize]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const url = editing.id ? `/api/v1/masters/authority-matrix/${editing.id}` : '/api/v1/masters/authority-matrix';
+      await apiFetch(url, {
+        method: editing.id ? 'PUT' : 'POST',
+        body: JSON.stringify({
+          ...editing,
+          orgUnitId: editing.orgUnitId ? Number(editing.orgUnitId) : null,
+          workflowId: editing.workflowId ? Number(editing.workflowId) : null,
+          minAmount: Number(editing.minAmount || 0),
+          maxAmount: Number(editing.maxAmount || 0)
+        })
+      });
+      notify?.(true, 'Đã lưu quy tắc Ma trận thẩm quyền.');
+      setEditing(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  const remove = async (id) => {
+    try {
+      await apiFetch(`/api/v1/masters/authority-matrix/${id}`, { method: 'DELETE' });
+      notify?.(true, 'Đã xóa quy tắc thẩm quyền.');
+      load();
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  return (
+    <>
+      <MasterDataGrid
+        title="Ma trận Thẩm quyền Tài chính & Định tuyến Tự động (Authority Matrix)"
+        subtitle="Tự động chọn Quy trình phê duyệt & yêu cầu Kiểm soát kép (Dual Sign) theo ngưỡng tiền và đơn vị"
+        q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+        page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        onCreate={() => setEditing({ ruleCode: '', scopeType: 'Expense', orgUnitId: '', currencyCode: 'VND', minAmount: 10000000, maxAmount: 100000000, requiredRole: 'CFO', workflowId: workflows[0]?.id || '', requireDualSign: true, isActive: true })}
+        onExportExcel={() => exportTableXlsx('Ma trận Thẩm quyền Tài chính', 'ThamQuyen', ['Mã rule', 'Phạm vi', 'Đơn vị', 'Từ mức', 'Đến mức', 'Vai trò duyệt', 'Quy trình định tuyến', 'Kiểm soát kép', 'Trạng thái'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, String(r.minAmount), String(r.maxAmount), r.requiredRole, r.workflowName, r.requireDualSign ? 'Bắt buộc 2 chữ ký' : '1 chữ ký', r.isActive ? 'Hoạt động' : 'Ngưng']))}
+        onExportPdf={() => exportTablePdf('MA TRẬN THẨM QUYỀN PHÊ DUYỆT', 'Định tuyến quy trình tự động theo hạn mức ngân sách', ['Mã', 'Phạm vi', 'Đơn vị', 'Ngưỡng (VNĐ)', 'Quy trình', 'Kiểm soát kép'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, `${fmtVnd(r.minAmount)} - ${r.maxAmount > 0 ? fmtVnd(r.maxAmount) : 'Không giới hạn'}`, r.workflowName, r.requireDualSign ? 'Dual-Sign' : 'Standard']), true)}
+        columns={[{ label: 'Mã quy tắc' }, { label: 'Phạm vi & Đơn vị' }, { label: 'Khoảng hạn mức' }, { label: 'Vai trò duyệt' }, { label: 'Quy trình định tuyến' }, { label: 'Kiểm soát kép' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        rows={rows}
+        renderRow={(r) => (
+          <tr key={r.id}>
+            <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{r.ruleCode}</td>
+            <td><span className="badge info">{r.scopeType}</span><div className="muted" style={{ fontSize: 11.5 }}>{r.orgUnitName}</div></td>
+            <td className="tnum">{fmtVnd(r.minAmount)} → {r.maxAmount > 0 ? fmtVnd(r.maxAmount) : 'Không trần'}</td>
+            <td className="mono">{r.requiredRole}</td>
+            <td><strong>{r.workflowName}</strong></td>
+            <td>{r.requireDualSign ? <span className="badge warn">Dual-Sign</span> : <span className="badge gray">Chuẩn</span>}</td>
+            <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+            <td style={{ textAlign: 'right' }}>
+              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r, orgUnitId: r.orgUnitId || '', workflowId: r.workflowId || '' })}><Edit3 size={12} /> Sửa</button>{' '}
+              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button>
+            </td>
+          </tr>
+        )}
+      />
+      {editing && (
+        <CrudModal title={editing.id ? `Sửa Quy tắc ${editing.ruleCode}` : 'Thêm Quy tắc Thẩm quyền'} onClose={() => setEditing(null)} onSave={save} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã quy tắc *</label><input value={editing.ruleCode} onChange={(e) => setEditing({ ...editing, ruleCode: e.target.value })} placeholder="AUTH-20M-100M" /></div>
+            <div className="field-group"><label>Phạm vi</label><select value={editing.scopeType} onChange={(e) => setEditing({ ...editing, scopeType: e.target.value })}><option value="Expense">Expense (Chi phí)</option><option value="Discount">Discount (Chiết khấu)</option><option value="Import1688">Import1688</option><option value="B2B">B2B</option></select></div>
+            <div className="field-group"><label>Mức tối thiểu (VNĐ)</label><input type="number" value={editing.minAmount} onChange={(e) => setEditing({ ...editing, minAmount: e.target.value })} /></div>
+            <div className="field-group"><label>Mức tối đa (0 = Không giới hạn)</label><input type="number" value={editing.maxAmount} onChange={(e) => setEditing({ ...editing, maxAmount: e.target.value })} /></div>
+            <div className="field-group"><label>Vai trò bắt buộc</label><input value={editing.requiredRole} onChange={(e) => setEditing({ ...editing, requiredRole: e.target.value })} /></div>
+            <div className="field-group"><label>Đơn vị áp dụng</label><select value={editing.orgUnitId} onChange={(e) => setEditing({ ...editing, orgUnitId: e.target.value })}><option value="">Toàn công ty</option>{orgUnits.map((u) => <option key={u.id} value={u.id}>{u.unitName}</option>)}</select></div>
+            <div className="field-group"><label>Định tuyến sang Quy trình</label><select value={editing.workflowId} onChange={(e) => setEditing({ ...editing, workflowId: e.target.value })}><option value="">Mặc định biểu mẫu</option>{workflows.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></div>
+            <div className="field-group" style={{ justifyContent: 'center', paddingTop: 14 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <input type="checkbox" checked={Boolean(editing.requireDualSign)} onChange={(e) => setEditing({ ...editing, requireDualSign: e.target.checked })} />
+                Bắt buộc Kiểm soát kép (Dual Sign)
+              </label>
+            </div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}
+
+export function WebhooksRolesPage({ notify }) {
+  const [tab, setTab] = useState('webhooks');
+  const [hooks, setHooks] = useState([]);
+  const [hookTotal, setHookTotal] = useState(0);
+  const [roles, setRoles] = useState([]);
+  const [roleTotal, setRoleTotal] = useState(0);
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+  const [editingHook, setEditingHook] = useState(null);
+  const [editingRole, setEditingRole] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  const load = async () => {
+    try {
+      if (tab === 'webhooks') {
+        const res = await apiFetch(`/api/v1/masters/webhooks?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+        setHooks(res.items || []); setHookTotal(res.totalCount || 0);
+      } else {
+        const res = await apiFetch(`/api/v1/masters/member-roles?q=${encodeURIComponent(q)}&page=${page}&pageSize=${pageSize}`);
+        setRoles(res.items || []); setRoleTotal(res.totalCount || 0);
+      }
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  useEffect(() => { load(); }, [tab, q, page, pageSize]);
+
+  const pingHook = async (id) => {
+    try {
+      const res = await apiFetch(`/api/v1/masters/webhooks/${id}/test`, { method: 'POST' });
+      notify?.(true, res.message || 'Đã ping webhook thành công.');
+      load();
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  const saveHook = async () => {
+    setSaving(true);
+    try {
+      const url = editingHook.id ? `/api/v1/masters/webhooks/${editingHook.id}` : '/api/v1/masters/webhooks';
+      await apiFetch(url, { method: editingHook.id ? 'PUT' : 'POST', body: JSON.stringify({ ...editingHook, timeoutMs: Number(editingHook.timeoutMs || 5000) }) });
+      notify?.(true, 'Đã lưu cấu hình Webhook.');
+      setEditingHook(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  const saveRole = async () => {
+    setSaving(true);
+    try {
+      const url = editingRole.id ? `/api/v1/masters/member-roles/${editingRole.id}` : '/api/v1/masters/member-roles';
+      await apiFetch(url, { method: editingRole.id ? 'PUT' : 'POST', body: JSON.stringify({ ...editingRole, maxApprovalLimitVnd: Number(editingRole.maxApprovalLimitVnd || 0) }) });
+      notify?.(true, 'Đã lưu phân quyền RBAC.');
+      setEditingRole(null);
+      load();
+    } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
+  };
+
+  return (
+    <>
+      <div className="mf-tabs">
+        <button type="button" className={`mf-tab ${tab === 'webhooks' ? 'active' : ''}`} onClick={() => { setTab('webhooks'); setPage(1); }}>Tích hợp Webhook Liên hệ thống</button>
+        <button type="button" className={`mf-tab ${tab === 'roles' ? 'active' : ''}`} onClick={() => { setTab('roles'); setPage(1); }}>Thành viên &amp; Vai trò Duyệt (RBAC)</button>
+      </div>
+
+      {tab === 'webhooks' ? (
+        <MasterDataGrid
+          title="Cấu hình Webhook Kết nối Hệ sinh thái"
+          subtitle="Đẩy sự kiện submission.approved, submission.voided sang MiniHR, QinvoiceLite, DropshipOpsVN"
+          q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+          page={page} pageSize={pageSize} totalCount={hookTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          onCreate={() => setEditingHook({ endpointCode: '', targetApp: 'MiniHR', targetUrl: 'https://minihr.onrender.com/api/hooks/forms', subscribedEvents: 'submission.approved,submission.voided', timeoutMs: 5000, isActive: true })}
+          onExportExcel={() => exportTableXlsx('Danh mục Webhook MiniForm', 'Webhooks', ['Mã', 'Hệ thống đích', 'URL', 'Sự kiện', 'Tỷ lệ thành công', 'Lần gọi cuối', 'Trạng thái'], hooks.map((h) => [h.endpointCode, h.targetApp, h.targetUrl, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt), h.isActive ? 'Hoạt động' : 'Tắt']))}
+          onExportPdf={() => exportTablePdf('DANH MỤC WEBHOOK LIÊN HỆ THỐNG', 'Giám sát tích hợp sự kiện MiniForm', ['Mã', 'Ứng dụng', 'Sự kiện', 'Tỷ lệ %', 'Lần cuối'], hooks.map((h) => [h.endpointCode, h.targetApp, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt)]))}
+          columns={[{ label: 'Mã Endpoint' }, { label: 'Ứng dụng đích' }, { label: 'Target URL & Sự kiện' }, { label: 'Tỷ lệ thành công' }, { label: 'Lần gọi cuối' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+          rows={hooks}
+          renderRow={(r) => (
+            <tr key={r.id}>
+              <td className="mono" style={{ fontWeight: 700 }}>{r.endpointCode}</td>
+              <td><span className="badge info">{r.targetApp}</span></td>
+              <td><div className="mono" style={{ fontSize: 11.5 }}>{r.targetUrl}</div><div className="muted" style={{ fontSize: 11 }}>{r.subscribedEvents}</div></td>
+              <td className="tnum" style={{ fontWeight: 700, color: 'var(--ok)' }}>{r.successRatePct}%</td>
+              <td className="muted tnum" style={{ fontSize: 12 }}>{fmtDate(r.lastTriggeredAt)}</td>
+              <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+              <td style={{ textAlign: 'right' }}>
+                <div style={{ display: 'inline-flex', gap: 5 }}>
+                  <button type="button" className="btn ghost xs" onClick={() => pingHook(r.id)}>Ping thử</button>
+                  <button type="button" className="btn ghost xs" onClick={() => setEditingHook({ ...r })}><Edit3 size={12} /> Sửa</button>
+                </div>
+              </td>
+            </tr>
+          )}
+        />
+      ) : (
+        <MasterDataGrid
+          title="Phân quyền Thành viên & Hạn mức Duyệt (RBAC)"
+          subtitle="Quản lý vai trò SystemTenantAdmin, DepartmentApprover, FinanceController & hạn mức duyệt VNĐ"
+          q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
+          page={page} pageSize={pageSize} totalCount={roleTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          onCreate={() => setEditingRole({ userEmail: '', displayName: '', roleName: 'DepartmentApprover', maxApprovalLimitVnd: 50000000, isActive: true })}
+          onExportExcel={() => exportTableXlsx('Danh mục Phân quyền Thành viên', 'RBAC', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức duyệt VNĐ', 'Trạng thái'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, String(r.maxApprovalLimitVnd), r.isActive ? 'Hoạt động' : 'Khóa']))}
+          onExportPdf={() => exportTablePdf('DANH MỤC PHÂN QUYỀN & HẠN MỨC DUYỆT', 'Kiểm soát vai trò phê duyệt nội bộ', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức VNĐ'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, fmtVnd(r.maxApprovalLimitVnd)]))}
+          columns={[{ label: 'Email SSO' }, { label: 'Họ và tên' }, { label: 'Phòng ban' }, { label: 'Vai trò RBAC' }, { label: 'Hạn mức tối đa', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+          rows={roles}
+          renderRow={(r) => (
+            <tr key={r.id}>
+              <td className="mono" style={{ fontWeight: 700 }}>{r.userEmail}</td>
+              <td><strong>{r.displayName}</strong></td>
+              <td>{r.orgUnitName}</td>
+              <td><span className="badge info">{r.roleName}</span></td>
+              <td className="tnum" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtVnd(r.maxApprovalLimitVnd)}</td>
+              <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
+              <td style={{ textAlign: 'right' }}>
+                <button type="button" className="btn ghost xs" onClick={() => setEditingRole({ ...r })}><Edit3 size={12} /> Sửa</button>
+              </td>
+            </tr>
+          )}
+        />
+      )}
+
+      {editingHook && (
+        <CrudModal title="Thông tin Webhook Tích hợp" onClose={() => setEditingHook(null)} onSave={saveHook} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Mã Webhook *</label><input value={editingHook.endpointCode} onChange={(e) => setEditingHook({ ...editingHook, endpointCode: e.target.value })} /></div>
+            <div className="field-group"><label>Ứng dụng đích</label><input value={editingHook.targetApp} onChange={(e) => setEditingHook({ ...editingHook, targetApp: e.target.value })} /></div>
+            <div className="field-group"><label>Timeout (ms)</label><input type="number" value={editingHook.timeoutMs} onChange={(e) => setEditingHook({ ...editingHook, timeoutMs: e.target.value })} /></div>
+            <div className="field-group"><label>Sự kiện đăng ký</label><input value={editingHook.subscribedEvents} onChange={(e) => setEditingHook({ ...editingHook, subscribedEvents: e.target.value })} /></div>
+          </div>
+          <div className="field-group"><label>Target URL *</label><input value={editingHook.targetUrl} onChange={(e) => setEditingHook({ ...editingHook, targetUrl: e.target.value })} /></div>
+        </CrudModal>
+      )}
+
+      {editingRole && (
+        <CrudModal title="Phân quyền Thành viên RBAC" onClose={() => setEditingRole(null)} onSave={saveRole} saving={saving}>
+          <div className="form-grid">
+            <div className="field-group"><label>Email SSO *</label><input value={editingRole.userEmail} onChange={(e) => setEditingRole({ ...editingRole, userEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Họ và tên *</label><input value={editingRole.displayName} onChange={(e) => setEditingRole({ ...editingRole, displayName: e.target.value })} /></div>
+            <div className="field-group"><label>Vai trò</label><select value={editingRole.roleName} onChange={(e) => setEditingRole({ ...editingRole, roleName: e.target.value })}><option value="SystemTenantAdmin">SystemTenantAdmin</option><option value="FinanceController">FinanceController</option><option value="DepartmentApprover">DepartmentApprover</option><option value="Auditor">Auditor</option></select></div>
+            <div className="field-group"><label>Hạn mức duyệt tối đa (VNĐ)</label><input type="number" value={editingRole.maxApprovalLimitVnd} onChange={(e) => setEditingRole({ ...editingRole, maxApprovalLimitVnd: e.target.value })} /></div>
+          </div>
+        </CrudModal>
+      )}
+    </>
+  );
+}

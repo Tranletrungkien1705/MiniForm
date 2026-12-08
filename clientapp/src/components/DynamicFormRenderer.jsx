@@ -22,13 +22,35 @@ export function evalFieldCondition(rule, values) {
   return true;
 }
 
-export function validateFormFields(fields, values) {
+export function evalCrossRule(rule, values) {
+  if (!rule || !rule.leftField || !rule.rightField) return true;
+  const lv = values?.[rule.leftField];
+  const rv = values?.[rule.rightField];
+  if (lv === undefined || lv === null || lv === '' || rv === undefined || rv === null || rv === '') return true;
+  const ln = Number(lv);
+  const rn = Number(rv);
+  if (!Number.isNaN(ln) && !Number.isNaN(rn)) {
+    if (rule.op === 'gt') return ln > rn;
+    if (rule.op === 'gte') return ln >= rn;
+    if (rule.op === 'lt') return ln < rn;
+    if (rule.op === 'lte') return ln <= rn;
+    if (rule.op === 'eq') return ln === rn;
+    if (rule.op === 'neq') return ln !== rn;
+  }
+  const ls = String(lv);
+  const rs = String(rv);
+  if (rule.op === 'eq') return ls.toLowerCase() === rs.toLowerCase();
+  if (rule.op === 'neq') return ls.toLowerCase() !== rs.toLowerCase();
+  return ls.localeCompare(rs) * (rule.op === 'lt' || rule.op === 'lte' ? 1 : -1) <= 0;
+}
+
+export function validateFormFields(fields, values, validationRules = []) {
   const errors = {};
   for (const f of fields || []) {
     if (f.visibleWhen && !evalFieldCondition(f.visibleWhen, values)) continue;
     const isReq = Boolean(f.required) || (f.requiredWhen ? evalFieldCondition(f.requiredWhen, values) : false);
     const v = values?.[f.name];
-    const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+    const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
     if (isReq && empty) {
       errors[f.name] = `Vui lòng nhập "${f.label}".`;
       continue;
@@ -56,10 +78,15 @@ export function validateFormFields(fields, values) {
       } catch { /* ignore invalid pattern */ }
     }
   }
+  for (const rule of validationRules || []) {
+    if (!evalCrossRule(rule, values)) {
+      errors[rule.leftField] = rule.errorMessage || `Vi phạm quy tắc: ${rule.ruleName || rule.leftField}`;
+    }
+  }
   return errors;
 }
 
-export default function DynamicFormRenderer({ fields = [], values = {}, onChange, errors = {}, lookups = {}, readOnly = false }) {
+export default function DynamicFormRenderer({ fields = [], validationRules = [], values = {}, onChange, errors = {}, lookups = {}, readOnly = false }) {
   const computedValues = useMemo(() => {
     const res = {};
     for (const f of fields) {
@@ -173,6 +200,13 @@ export default function DynamicFormRenderer({ fields = [], values = {}, onChange
               </div>
             ) : f.type === 'computed' ? (
               <input type="text" readOnly value={String(val)} style={{ background: '#f1f5f9', fontWeight: 700 }} />
+            ) : f.type === 'repeater_table' ? (
+              <RepeaterTableInput
+                columns={f.columns?.length ? f.columns : [{ name: 'item', label: 'Hạng mục', type: 'text' }, { name: 'qty', label: 'Số lượng', type: 'number' }, { name: 'amount', label: 'Thành tiền', type: 'number' }]}
+                rows={Array.isArray(val) ? val : []}
+                readOnly={readOnly}
+                onChange={(nextRows) => setVal(f.name, nextRows)}
+              />
             ) : (
               <input
                 type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'datetime' ? 'datetime-local' : 'text'}
@@ -187,6 +221,77 @@ export default function DynamicFormRenderer({ fields = [], values = {}, onChange
           </div>
         );
       })}
+      {validationRules?.length > 0 && (
+        <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+          Áp dụng {validationRules.length} quy tắc kiểm tra chéo liên trường.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RepeaterTableInput({ columns = [], rows = [], readOnly, onChange }) {
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const addRow = () => {
+    const empty = {};
+    columns.forEach((c) => { empty[c.name] = c.type === 'number' ? 0 : ''; });
+    onChange([...safeRows, empty]);
+  };
+  const updateCell = (rIdx, colName, rawVal, colType) => {
+    const next = safeRows.map((row, idx) =>
+      idx === rIdx ? { ...row, [colName]: colType === 'number' ? (rawVal === '' ? '' : Number(rawVal)) : rawVal } : row
+    );
+    onChange(next);
+  };
+  const removeRow = (rIdx) => onChange(safeRows.filter((_, idx) => idx !== rIdx));
+
+  return (
+    <div style={{ border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
+      <div className="table-wrap" style={{ border: 'none', borderRadius: 0 }}>
+        <table>
+          <thead>
+            <tr>
+              <th style={{ width: 40 }}>#</th>
+              {columns.map((c) => <th key={c.name}>{c.label}</th>)}
+              {!readOnly && <th style={{ width: 60 }} />}
+            </tr>
+          </thead>
+          <tbody>
+            {safeRows.length === 0 ? (
+              <tr>
+                <td colSpan={columns.length + (readOnly ? 1 : 2)} className="muted" style={{ textAlign: 'center', padding: 12 }}>
+                  Chưa có dòng dữ liệu.
+                </td>
+              </tr>
+            ) : safeRows.map((row, rIdx) => (
+              <tr key={rIdx}>
+                <td className="mono muted">{rIdx + 1}</td>
+                {columns.map((c) => (
+                  <td key={c.name}>
+                    <input
+                      type={c.type === 'number' ? 'number' : 'text'}
+                      disabled={readOnly}
+                      style={{ width: '100%', padding: '5px 8px' }}
+                      value={row?.[c.name] ?? ''}
+                      onChange={(e) => updateCell(rIdx, c.name, e.target.value, c.type)}
+                    />
+                  </td>
+                ))}
+                {!readOnly && (
+                  <td>
+                    <button type="button" className="btn danger xs" onClick={() => removeRow(rIdx)}>Xóa</button>
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!readOnly && (
+        <div style={{ padding: 8, background: 'var(--surface-subtle)', borderTop: '1px solid var(--border)' }}>
+          <button type="button" className="btn ghost xs" onClick={addRow}>+ Thêm dòng bảng kê</button>
+        </div>
+      )}
     </div>
   );
 }

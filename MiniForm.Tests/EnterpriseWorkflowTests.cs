@@ -161,4 +161,117 @@ public class EnterpriseWorkflowTests
             Assert.Equal("%PDF-", Encoding.ASCII.GetString(tblPdf.Content[..5]));
         }
     }
+
+    [Fact]
+    public async Task Wave23_CrossFieldRules_AuthorityMatrix_Delegation_Revisions_SlaSweep_And_LedgerPdf()
+    {
+        var (db, svc, biSvc, expSvc, conn) = await CreateContextAsync();
+        using (conn)
+        {
+            // 1. Cross-field validation & repeater_table
+            var wf = await db.WorkflowDefinitions.FirstAsync(w => w.Code == "WF-FIN-2LEVEL");
+            var step1Target = await db.WorkflowSteps.Where(s => s.WorkflowId == wf.Id && s.StepNo == 1).Select(s => s.ApproverTarget).FirstAsync();
+
+            var created = ToJson(await svc.CreateFormAsync(new CreateDynamicFormDto(
+                "FORM-W23",
+                "Đề nghị Thanh toán & Bảng kê chi tiết",
+                "Wave 2-3 test",
+                "Tài chính",
+                [
+                    new FormFieldDef("budgetLimit", "Hạn mức ngân sách", "currency", true),
+                    new FormFieldDef("amount", "Số tiền đề nghị", "currency", true),
+                    new FormFieldDef("items", "Bảng kê hạng mục", "repeater_table", true, Columns: [
+                        new RepeaterColumnDef("item", "Hạng mục", "text"),
+                        new RepeaterColumnDef("cost", "Thành tiền", "number")
+                    ])
+                ],
+                ValidationRules: [
+                    new CrossValidationRuleDto("Kiểm tra vượt ngân sách", "amount", "lte", "budgetLimit", "Số tiền đề nghị vượt hạn mức ngân sách!")
+                ]
+            ), "admin@minisso.dev"));
+
+            var formId = created.GetProperty("id").GetInt64();
+            var slug = created.GetProperty("publicSlug").GetString()!;
+            await svc.PublishFormAsync(formId, "admin@minisso.dev");
+
+            // 2. AuthorityMatrix rule routing high amount >= 80M to WF-FIN-2LEVEL + Active Delegation auto-assignment
+            await biSvc.UpsertAuthorityMatrixAsync(null, new AuthorityMatrixDto(
+                "RULE-W23-80M", "Expense", null, "VND", 80_000_000m, 500_000_000m, null, "CFO", wf.Id, true, true));
+
+            await biSvc.UpsertDelegationAsync(null, new DelegationDto(
+                "DEL-W23-TEST", step1Target, "backup.approver@vinacore.vn", "All", 200_000_000m,
+                DateTime.Now.AddHours(-2), DateTime.Now.AddDays(5), "Đi công tác", "Active"));
+
+            // Cross-field violation must throw
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.SubmitPublicFormAsync(slug, new SubmitFormDto(
+                "Trần Thị Minh",
+                "minh.tt@vinacore.vn",
+                new Dictionary<string, JsonElement>
+                {
+                    ["budgetLimit"] = JsonSerializer.SerializeToElement(50_000_000m),
+                    ["amount"] = JsonSerializer.SerializeToElement(90_000_000m),
+                    ["items"] = JsonSerializer.SerializeToElement(new[] { new { item = "Máy chủ", cost = 90_000_000 } })
+                }
+            )));
+
+            // Valid submit -> triggers WF-FIN-2LEVEL + Delegation + Revision v1
+            var subRes = ToJson((await svc.SubmitPublicFormAsync(slug, new SubmitFormDto(
+                "Trần Thị Minh",
+                "minh.tt@vinacore.vn",
+                new Dictionary<string, JsonElement>
+                {
+                    ["budgetLimit"] = JsonSerializer.SerializeToElement(120_000_000m),
+                    ["amount"] = JsonSerializer.SerializeToElement(95_000_000m),
+                    ["items"] = JsonSerializer.SerializeToElement(new[] { new { item = "Thiết bị mạng", cost = 95_000_000 } })
+                }
+            )))!);
+
+            var subId = subRes.GetProperty("id").GetInt64();
+            var subCode = subRes.GetProperty("submissionCode").GetString()!;
+            Assert.Equal("Level1Review", subRes.GetProperty("status").GetString());
+
+            var task1 = await db.ApprovalTasks.FirstAsync(t => t.SubmissionId == subId && t.StepNo == 1);
+            Assert.Equal("backup.approver@vinacore.vn", task1.AssignedTo);
+            Assert.Equal(step1Target, task1.DelegatedFrom);
+
+            // Return + Resubmit creates Revision v2
+            await svc.ActSubmissionAsync(subId, new SubmissionActionDto("ReturnForRevision", "Bổ sung báo giá"), "backup.approver@vinacore.vn");
+            await svc.ResubmitPublicSubmissionAsync(subCode, new Dictionary<string, JsonElement>
+            {
+                ["budgetLimit"] = JsonSerializer.SerializeToElement(120_000_000m),
+                ["amount"] = JsonSerializer.SerializeToElement(92_000_000m),
+                ["items"] = JsonSerializer.SerializeToElement(new[] { new { item = "Thiết bị mạng (đã chiết khấu)", cost = 92_000_000 } })
+            }, "Cập nhật giá sau thương thảo");
+
+            var revs = ToJson((await svc.GetSubmissionRevisionsAsync(subId))!);
+            Assert.Equal(2, revs.GetProperty("items").GetArrayLength());
+
+            // 3. Simulate overdue SLA task -> SweepSlaEscalationsAsync escalates it
+            task1 = await db.ApprovalTasks.FirstAsync(t => t.SubmissionId == subId && t.StepNo == 1);
+            task1.DueAt = DateTime.Now.AddHours(-5);
+            await db.SaveChangesAsync();
+
+            var sweep = ToJson(await svc.SweepSlaEscalationsAsync("sla-test"));
+            Assert.True(sweep.GetProperty("escalatedCount").GetInt32() >= 1);
+            Assert.Equal("Escalated", (await db.FormSubmissions.FirstAsync(s => s.Id == subId)).Status);
+
+            // 4. Webhooks, MemberRoles & Template Ledger PDF + Enriched BI
+            var wh = ToJson(await biSvc.UpsertWebhookAsync(null, new WebhookEndpointDto("WH-TEST", "MiniHR", "https://example.invalid/hook", "submission.approved")));
+            var ping = ToJson((await biSvc.TestTriggerWebhookAsync(wh.GetProperty("id").GetInt64()))!);
+            Assert.True(ping.GetProperty("ok").GetBoolean());
+
+            await biSvc.UpsertMemberRoleAsync(null, new MemberRoleDto("verifier@vinacore.vn", "Người kiểm soát", null, "Auditor", 50_000_000m));
+
+            var tpl = await db.Templates.FirstAsync();
+            var ledgerPdf = await expSvc.ExportTemplateLedgerPdfAsync(tpl.Id);
+            Assert.NotNull(ledgerPdf);
+            Assert.Equal("%PDF-", Encoding.ASCII.GetString(ledgerPdf!.Value.Content[..5]));
+
+            var bi = ToJson(await biSvc.GetBiReportAsync());
+            Assert.True(bi.TryGetProperty("slaByCategory", out _));
+            Assert.True(bi.TryGetProperty("slaByWorkflow", out _));
+            Assert.True(bi.TryGetProperty("rejectionPareto", out _));
+            Assert.True(bi.TryGetProperty("bc26Reconciliation", out _));
+        }
+    }
 }

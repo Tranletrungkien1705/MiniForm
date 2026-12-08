@@ -6,18 +6,39 @@ import { HorizontalBarChart, AgingBucketChart } from '../components/Charts';
 export default function BiReportsPage({ notify }) {
   const [bi, setBi] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [orgUnits, setOrgUnits] = useState([]);
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [orgUnitId, setOrgUnitId] = useState('');
 
-  useEffect(() => {
-    apiFetch('/api/v1/reports/bi')
+  const loadBi = () => {
+    setLoading(true);
+    const qs = new URLSearchParams();
+    if (fromDate) qs.set('from', fromDate);
+    if (toDate) qs.set('to', toDate);
+    if (orgUnitId) qs.set('orgUnitId', orgUnitId);
+    const s = qs.toString();
+    apiFetch('/api/v1/reports/bi' + (s ? `?${s}` : ''))
       .then(setBi)
       .catch((e) => notify?.(false, e.message))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    apiFetch('/api/v1/masters/org-units?pageSize=100').then((r) => setOrgUnits(r.items || [])).catch(() => {});
   }, []);
 
-  if (loading) return <div className="card">Đang tổng hợp dữ liệu BI &amp; SLA...</div>;
+  useEffect(() => {
+    loadBi();
+  }, [fromDate, toDate, orgUnitId]);
+
+  if (loading && !bi) return <div className="card">Đang tổng hợp dữ liệu BI &amp; SLA...</div>;
   if (!bi) return <div className="card">Không có dữ liệu báo cáo.</div>;
 
-  const { kpis, volumeByForm = [], agingBuckets = [], approverBottlenecks = [] } = bi;
+  const {
+    kpis, volumeByForm = [], agingBuckets = [], approverBottlenecks = [],
+    slaByCategory = [], slaByWorkflow = [], rejectionPareto = [], bc26Reconciliation = null, webhookSummary = null
+  } = bi;
 
   const exportBiXlsx = () => {
     exportTableXlsx(
@@ -37,9 +58,15 @@ export default function BiReportsPage({ notify }) {
       <div className="toolbar">
         <div>
           <h1 style={{ margin: 0 }}>Báo cáo Quản trị BI, SLA &amp; Điểm nghẽn Phê duyệt</h1>
-          <div className="muted">Sản lượng theo biểu mẫu, Thời gian xử lý (TAT), Tỷ lệ vi phạm SLA &amp; Phân tích điểm nghẽn</div>
+          <div className="muted">Sản lượng theo biểu mẫu, Thời gian xử lý (TAT), Pareto từ chối, BC26 phôi &amp; Phân tích điểm nghẽn</div>
         </div>
         <div className="sp" />
+        <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} aria-label="Từ ngày" />
+        <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} aria-label="Đến ngày" />
+        <select value={orgUnitId} onChange={(e) => setOrgUnitId(e.target.value)}>
+          <option value="">Tất cả phòng ban</option>
+          {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.unitName}</option>)}
+        </select>
         <button type="button" className="btn ghost sm" onClick={exportBiXlsx}>
           <FileSpreadsheet size={15} /> Xuất Excel (.xlsx)
         </button>
@@ -137,6 +164,82 @@ export default function BiReportsPage({ notify }) {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      <div className="charts-grid" style={{ marginTop: 16 }}>
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">4. Hoàn thành SLA theo Danh mục &amp; Quy trình Phê duyệt</h2>
+              <div className="muted">Đo lường tỷ lệ đúng hạn SLA và TAT trung bình từng luồng duyệt</div>
+            </div>
+          </div>
+          <div className="table-wrap" style={{ marginBottom: 12 }}>
+            <table>
+              <thead><tr><th>Nhóm / Danh mục</th><th style={{ textAlign: 'right' }}>Tổng HS</th><th style={{ textAlign: 'right' }}>Đạt SLA</th><th style={{ textAlign: 'right' }}>TAT TB</th></tr></thead>
+              <tbody>
+                {slaByCategory.map((c) => (
+                  <tr key={c.category}>
+                    <td><strong>{c.category}</strong></td>
+                    <td className="tnum" style={{ textAlign: 'right' }}>{c.total}</td>
+                    <td className="tnum" style={{ textAlign: 'right', color: 'var(--ok)', fontWeight: 700 }}>{c.slaCompletionRate}%</td>
+                    <td className="tnum" style={{ textAlign: 'right' }}>{c.avgTatHours}h</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>Quy trình Phê duyệt</th><th style={{ textAlign: 'right' }}>Tổng HS</th><th style={{ textAlign: 'right' }}>Đạt SLA</th><th style={{ textAlign: 'right' }}>TAT TB</th></tr></thead>
+              <tbody>
+                {slaByWorkflow.map((w) => (
+                  <tr key={w.workflowId}>
+                    <td><strong>{w.workflowName}</strong></td>
+                    <td className="tnum" style={{ textAlign: 'right' }}>{w.total}</td>
+                    <td className="tnum" style={{ textAlign: 'right', color: 'var(--brand)', fontWeight: 700 }}>{w.slaCompletionRate}%</td>
+                    <td className="tnum" style={{ textAlign: 'right' }}>{w.avgTatHours}h</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">5. Pareto Nguyên nhân Từ chối / Trả bổ sung</h2>
+                <div className="muted">Các nguyên nhân tắc nghẽn chất lượng hồ sơ thường gặp</div>
+              </div>
+            </div>
+            {rejectionPareto.length === 0 ? (
+              <div className="muted">Chưa ghi nhận hồ sơ bị trả sửa hoặc từ chối.</div>
+            ) : (
+              <HorizontalBarChart items={rejectionPareto} valueKey="count" labelKey="reason" subKey="pct" color="#dc2626" maxItems={8} />
+            )}
+          </div>
+
+          {bc26Reconciliation && (
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <div>
+                  <h2 className="card-title">6. Đối soát Tồn Phôi Ấn chỉ BC26 &amp; Webhook</h2>
+                  <div className="muted">Tổng hợp cấp phát, hủy số tuần tự và sức khỏe Webhook</div>
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 10, fontSize: 12.5 }}>
+                <div><strong>Dải phôi hoạt động:</strong> {bc26Reconciliation.activeTemplates}/{bc26Reconciliation.totalTemplates}</div>
+                <div><strong>Cảnh báo sắp cạn:</strong> <span style={{ color: bc26Reconciliation.lowStockCount > 0 ? 'var(--err)' : 'var(--ok)', fontWeight: 700 }}>{bc26Reconciliation.lowStockCount} dải</span></div>
+                <div><strong>Số đã sử dụng:</strong> <span className="tnum">{bc26Reconciliation.totalUsed}</span></div>
+                <div><strong>Số đã hủy:</strong> <span className="tnum" style={{ color: 'var(--err)' }}>{bc26Reconciliation.totalCancelled}</span></div>
+                <div><strong>Tổng tồn còn lại:</strong> <strong className="tnum">{bc26Reconciliation.totalRemaining}</strong> ({bc26Reconciliation.usagePct}% đã dùng)</div>
+                {webhookSummary && <div><strong>Webhook sống:</strong> {webhookSummary.activeEndpoints}/{webhookSummary.totalEndpoints} ({webhookSummary.avgSuccessRatePct}%)</div>}
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

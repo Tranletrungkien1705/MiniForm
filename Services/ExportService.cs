@@ -13,6 +13,7 @@ public interface IFormExportService
     Task<(string FileName, byte[] Content)> ExportFormsExcelAsync(CancellationToken ct = default);
     Task<(string FileName, byte[] Content)?> ExportFormSummaryPdfAsync(long formId, CancellationToken ct = default);
     Task<(string FileName, byte[] Content)?> ExportSubmissionPdfAsync(long submissionId, CancellationToken ct = default);
+    Task<(string FileName, byte[] Content)?> ExportTemplateLedgerPdfAsync(long templateId, CancellationToken ct = default);
     Task<(string FileName, byte[] Content)> ExportBiOverviewPdfAsync(CancellationToken ct = default);
     (string FileName, byte[] Content) ExportTableExcel(TableExportDto dto);
     (string FileName, byte[] Content) ExportTablePdf(TableExportDto dto);
@@ -332,6 +333,56 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         return ($"miniform-bi-sla-{DateTime.Now:yyyyMMdd}.pdf", pdf.Finish());
     }
 
+    public async Task<(string FileName, byte[] Content)?> ExportTemplateLedgerPdfAsync(long templateId, CancellationToken ct = default)
+    {
+        var t = await db.Templates.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == templateId, ct);
+        if (t is null) return null;
+
+        var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
+        var issued = await db.Issued.Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(200).ToListAsync(ct);
+        int used = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used", ct);
+        int cancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled", ct);
+        long total = Math.Max(0L, t.ToNo - t.FromNo + 1);
+        long remaining = Math.Max(0L, t.ToNo - t.NextNo + 1);
+
+        using var pdf = new MiniFormPdfWriter(
+            orgName.ToUpperInvariant(),
+            "SỔ ĐỐI SOÁT CẤP PHÁT & HỦY PHÔI ẤN CHỈ (MẪU BC26)",
+            $"Mẫu số: {t.TemplateNo}   |   Ký hiệu: {t.Symbol}   |   Loại: {t.FormType}",
+            [
+                $"Dải số: {t.FromNo:0000000} – {t.ToNo:0000000}",
+                $"Trạng thái: {t.Status}",
+                $"Ngày in: {DateTime.Now:dd/MM/yyyy HH:mm}"
+            ],
+            $"MiniForm Enterprise · {orgName} · Đối soát phôi {t.TemplateNo}-{t.Symbol}");
+
+        pdf.AddKpiRow([
+            ("Tổng phát hành", total.ToString(), $"{t.FromNo} → {t.ToNo}"),
+            ("Đã cấp sử dụng", used.ToString(), "Số hợp lệ"),
+            ("Đã hủy / Xóa bỏ", cancelled.ToString(), "Có lý do kiểm soát"),
+            ("Tồn còn lại", remaining.ToString(), $"Số kế tiếp: #{t.NextNo}")
+        ]);
+
+        pdf.AddSectionHeading("Chi tiết các số Serial đã cấp phát & hủy");
+        pdf.AddTable(
+            ["Số TT", "Serial ấn chỉ", "Trạng thái", "Chứng từ tham chiếu", "Số thay thế / Lý do hủy", "Thời gian"],
+            [0.5f, 1.3f, 0.9f, 1.5f, 2.0f, 1.2f],
+            issued.Select((x, i) => (IReadOnlyList<string>)[
+                (i + 1).ToString(),
+                x.Serial,
+                x.Status == "Cancelled" ? "Đã hủy" : "Đã sử dụng",
+                x.RefNo ?? "—",
+                x.Status == "Cancelled"
+                    ? $"{x.CancelReason ?? "Hủy"}{(string.IsNullOrWhiteSpace(x.ReplacedBySerial) ? "" : $" -> Thay bằng {x.ReplacedBySerial}")}"
+                    : "Cấp hợp lệ",
+                x.At.ToString("dd/MM/yy HH:mm")
+            ]).ToList(),
+            "Chưa phát sinh giao dịch cấp phát phôi nào.");
+
+        pdf.AddSignatureRow("NGƯỜI LẬP SỔ", "........................", "KẾ TOÁN ẤN CHỈ", "........................", "GIÁM ĐỐC / ĐẠI DIỆN", "........................");
+        return ($"so-phoi-{t.Symbol.ToLowerInvariant()}-{DateTime.Now:yyyyMMdd}.pdf", pdf.Finish());
+    }
+
     public (string FileName, byte[] Content) ExportTableExcel(TableExportDto dto)
     {
         var cols = dto.Columns is { Count: > 0 } ? dto.Columns : ["Cột 1"];
@@ -438,10 +489,34 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
                 JsonValueKind.False => "Không",
                 JsonValueKind.Null or JsonValueKind.Undefined => "—",
                 JsonValueKind.String => string.IsNullOrWhiteSpace(je.GetString()) ? "—" : je.GetString()!,
+                JsonValueKind.Array => FormatJsonArraySummary(je),
                 _ => je.ToString()
             };
         }
         return val.ToString() ?? "—";
+    }
+
+    private static string FormatJsonArraySummary(JsonElement arr)
+    {
+        int count = arr.GetArrayLength();
+        if (count == 0) return "0 dòng";
+        var lines = new List<string>();
+        int idx = 0;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (idx++ >= 8) break;
+            if (item.ValueKind == JsonValueKind.Object)
+            {
+                var pairs = item.EnumerateObject().Select(p => $"{p.Name}={p.Value}").Take(4);
+                lines.Add($"Dòng {idx}: {string.Join(", ", pairs)}");
+            }
+            else
+            {
+                lines.Add(item.ToString());
+            }
+        }
+        if (count > 8) lines.Add($"... (+{count - 8} dòng khác)");
+        return string.Join(" ; ", lines);
     }
 
     private static string FormatSubmissionDataSummary(List<FormFieldDef> fields, Dictionary<string, object?> data)

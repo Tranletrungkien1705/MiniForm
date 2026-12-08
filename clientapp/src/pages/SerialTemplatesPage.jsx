@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, FileText, XCircle } from 'lucide-react';
-import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate } from '../api';
+import { Plus, FileText, XCircle, Printer } from 'lucide-react';
+import { apiFetch, downloadFile, exportTableXlsx, exportTablePdf, fmtDate } from '../api';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
 
@@ -16,6 +16,7 @@ export default function SerialTemplatesPage({ notify }) {
   const [refNo, setRefNo] = useState('');
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelReason, setCancelReason] = useState('');
+  const [replacedBySerial, setReplacedBySerial] = useState('');
 
   const load = async () => {
     try {
@@ -58,11 +59,15 @@ export default function SerialTemplatesPage({ notify }) {
     try {
       await apiFetch(`/api/templates/${drawer.id}/cancel/${cancelTarget}`, {
         method: 'POST',
-        body: JSON.stringify({ reason: cancelReason || 'Hủy phôi hỏng / sai thông tin' })
+        body: JSON.stringify({
+          reason: cancelReason || 'Hủy phôi hỏng / sai thông tin',
+          replacedBySerial: replacedBySerial.trim() || null
+        })
       });
       notify?.(true, `Đã hủy số phôi #${cancelTarget}.`);
       setCancelTarget(null);
       setCancelReason('');
+      setReplacedBySerial('');
       openReport(drawer.id);
       load();
     } catch (e) { notify?.(false, e.message); }
@@ -96,9 +101,14 @@ export default function SerialTemplatesPage({ notify }) {
               <td className="tnum"><strong>{r.remaining}</strong> {low && <span className="badge err">Sắp cạn</span>}</td>
               <td><StatusBadge status={r.status} /></td>
               <td style={{ textAlign: 'right' }}>
-                <button type="button" className="btn ghost xs" onClick={() => openReport(r.id)}>
-                  <FileText size={12} /> Cấp số &amp; Sổ chi tiết
-                </button>
+                <div style={{ display: 'inline-flex', gap: 5 }}>
+                  <button type="button" className="btn ghost xs" onClick={() => openReport(r.id)}>
+                    <FileText size={12} /> Cấp số &amp; Sổ chi tiết
+                  </button>
+                  <button type="button" className="btn ghost xs" onClick={() => downloadFile(`/api/v1/export/templates/${r.id}/ledger.pdf`, `so-phoi-${r.symbol}.pdf`).catch((e) => notify?.(false, e.message))}>
+                    <Printer size={12} /> Sổ PDF
+                  </button>
+                </div>
               </td>
             </tr>
           );
@@ -136,7 +146,12 @@ export default function SerialTemplatesPage({ notify }) {
                 <div className="mono" style={{ color: 'var(--brand)', fontWeight: 700 }}>{drawer.templateNo} · {drawer.symbol}</div>
                 <strong>Sổ Cấp phát &amp; Hủy Phôi Tuần tự</strong>
               </div>
-              <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>Đóng</button>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="btn ghost sm" onClick={() => downloadFile(`/api/v1/export/templates/${drawer.id}/ledger.pdf`, `so-phoi-${drawer.symbol}.pdf`).catch((e) => notify?.(false, e.message))}>
+                  <Printer size={14} /> In Sổ Phôi PDF
+                </button>
+                <button type="button" className="btn ghost sm" onClick={() => setDrawer(null)}>Đóng</button>
+              </div>
             </div>
             <div className="drawer-body">
               <div className="card" style={{ background: 'var(--brand-soft)', borderColor: 'var(--brand-border)' }}>
@@ -173,10 +188,11 @@ export default function SerialTemplatesPage({ notify }) {
               {cancelTarget !== null && (
                 <div className="card" style={{ marginTop: 12, borderColor: 'var(--err)' }}>
                   <strong style={{ color: 'var(--err)' }}>Hủy số phôi #{cancelTarget}</strong>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                    <input style={{ flex: 1 }} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Lý do hủy (Sai MST, hỏng phôi...)" />
-                    <button type="button" className="btn danger sm" onClick={confirmCancel}>Xác nhận hủy</button>
+                  <div className="form-grid" style={{ marginTop: 8 }}>
+                    <input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Lý do hủy (Sai MST, hỏng phôi...)" />
+                    <input value={replacedBySerial} onChange={(e) => setReplacedBySerial(e.target.value)} placeholder="Số Serial thay thế (VD: C22TAA-0000012)" />
                   </div>
+                  <button type="button" className="btn danger sm" onClick={confirmCancel}>Xác nhận hủy số</button>
                 </div>
               )}
             </div>

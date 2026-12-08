@@ -13,6 +13,9 @@ public record AllocateDto(string? RefNo);
 public record CancelDto(string? Reason, string? ReplacedBySerial = null);
 
 public record FieldConditionRule(string Field, string Op, string? Value);
+public record RepeaterColumnDef(string Name, string Label, string Type = "text");
+public record CrossValidationRuleDto(string RuleName, string LeftField, string Op, string RightField, string? ErrorMessage = null);
+
 public record FormFieldDef(
     string Name,
     string Label,
@@ -29,7 +32,8 @@ public record FormFieldDef(
     string? LookupCode = null,
     string? Formula = null,
     bool IsPii = false,
-    string? DefaultValue = null);
+    string? DefaultValue = null,
+    List<RepeaterColumnDef>? Columns = null);
 
 public record CreateDynamicFormDto(
     string Code,
@@ -42,7 +46,8 @@ public record CreateDynamicFormDto(
     long? OrgUnitId = null,
     long? DefaultWorkflowId = null,
     bool RequireAuthSubmit = false,
-    bool RequirePiiConsent = true);
+    bool RequirePiiConsent = true,
+    List<CrossValidationRuleDto>? ValidationRules = null);
 
 public record UpdateDynamicFormDto(
     string? Title,
@@ -54,7 +59,8 @@ public record UpdateDynamicFormDto(
     long? DefaultWorkflowId = null,
     bool? RequireAuthSubmit = null,
     bool? RequirePiiConsent = null,
-    string? ChangeSummary = null);
+    string? ChangeSummary = null,
+    List<CrossValidationRuleDto>? ValidationRules = null);
 
 public record SubmitFormDto(
     string SubmitterName,
@@ -91,6 +97,8 @@ public interface IFormService
     Task<object?> GetSubmissionAsync(long id);
     Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null);
     Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null);
+    Task<object?> GetSubmissionRevisionsAsync(long id);
+    Task<object> SweepSlaEscalationsAsync(string? actor = null, bool allOrgs = false);
     Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId);
 }
 
@@ -127,6 +135,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     private static List<FormFieldDef> ParseSchema(string schemaJson)
     {
         try { return JsonSerializer.Deserialize<List<FormFieldDef>>(schemaJson, JsonOpts) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    private static List<CrossValidationRuleDto> ParseValidationRules(string? rulesJson)
+    {
+        if (string.IsNullOrWhiteSpace(rulesJson)) return [];
+        try { return JsonSerializer.Deserialize<List<CrossValidationRuleDto>>(rulesJson, JsonOpts) ?? []; }
         catch (JsonException) { return []; }
     }
 
@@ -337,6 +352,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 fieldCount = fields.Count,
                 hasConditionalLogic = fields.Any(x => x.VisibleWhen != null || x.RequiredWhen != null),
                 fields,
+                validationRules = ParseValidationRules(f.ValidationRulesJson),
                 submissionsCount = subCounts.Where(x => x.FormId == f.Id).Sum(x => x.Count),
                 pendingCount = subCounts.Where(x => x.FormId == f.Id && IsActivePending(x.Status)).Sum(x => x.Count)
             };
@@ -364,6 +380,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             f.Status, f.PublicSlug, f.Version, f.ActiveVersionId,
             f.CreatedBy, f.CreatedAt, f.UpdatedAt, f.PublishedAt,
             fields = ParseSchema(f.SchemaJson),
+            validationRules = ParseValidationRules(f.ValidationRulesJson),
             versions,
             submissions = subs
         };
@@ -407,7 +424,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             f.LookupCode,
             f.Formula,
             f.IsPii,
-            f.DefaultValue
+            f.DefaultValue,
+            f.Columns
         )).ToList();
 
     public async Task<object> CreateFormAsync(CreateDynamicFormDto dto, string? actor = null)
@@ -430,6 +448,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         var cleanFields = NormalizeFields(dto.Fields);
         var schemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts);
+        var valRulesJson = dto.ValidationRules != null ? JsonSerializer.Serialize(dto.ValidationRules, JsonOpts) : "[]";
         var creator = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
 
         var form = new DynamicForm
@@ -445,6 +464,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             RequireAuthSubmit = dto.RequireAuthSubmit,
             RequirePiiConsent = dto.RequirePiiConsent,
             SchemaJson = schemaJson,
+            ValidationRulesJson = valRulesJson,
             Status = "Draft",
             PublicSlug = slug,
             Version = 1,
@@ -461,6 +481,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             FormId = form.Id,
             VersionNo = 1,
             SchemaJson = schemaJson,
+            ValidationRulesJson = valRulesJson,
             ChangeSummary = "Khởi tạo phiên bản v1",
             IsPublished = false,
             CreatedBy = creator,
@@ -471,7 +492,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         form.ActiveVersionId = ver.Id;
         await db.SaveChangesAsync();
 
-        return new { form.Id, form.Code, form.Title, form.PublicSlug, form.Status, form.Version, form.ActiveVersionId, fields = cleanFields };
+        return new { form.Id, form.Code, form.Title, form.PublicSlug, form.Status, form.Version, form.ActiveVersionId, fields = cleanFields, validationRules = ParseValidationRules(valRulesJson) };
     }
 
     public async Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null)
@@ -486,6 +507,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (dto.DefaultWorkflowId.HasValue) f.DefaultWorkflowId = dto.DefaultWorkflowId;
         if (dto.RequireAuthSubmit.HasValue) f.RequireAuthSubmit = dto.RequireAuthSubmit.Value;
         if (dto.RequirePiiConsent.HasValue) f.RequirePiiConsent = dto.RequirePiiConsent.Value;
+        if (dto.ValidationRules != null) f.ValidationRulesJson = JsonSerializer.Serialize(dto.ValidationRules, JsonOpts);
 
         if (dto.Fields != null && dto.Fields.Count > 0)
         {
@@ -522,13 +544,14 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             if (curVer != null)
             {
                 curVer.SchemaJson = f.SchemaJson;
+                curVer.ValidationRulesJson = f.ValidationRulesJson;
                 curVer.ChangeSummary = dto.ChangeSummary ?? curVer.ChangeSummary;
             }
         }
 
         f.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
-        return new { f.Id, f.Code, f.Title, f.Category, f.DefaultWorkflowId, f.Status, f.Version, f.ActiveVersionId, fields = ParseSchema(f.SchemaJson) };
+        return new { f.Id, f.Code, f.Title, f.Category, f.DefaultWorkflowId, f.Status, f.Version, f.ActiveVersionId, fields = ParseSchema(f.SchemaJson), validationRules = ParseValidationRules(f.ValidationRulesJson) };
     }
 
     public async Task<object?> PublishFormAsync(long id, string? actor = null)
@@ -595,6 +618,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             f.Id, f.Code, f.Title, f.Description, f.Category, f.PublicSlug, f.Version,
             f.RequirePiiConsent, f.AllowPublicTracking, f.PublishedAt,
             fields,
+            validationRules = ParseValidationRules(f.ValidationRulesJson),
             lookups = lookupItems
         };
     }
@@ -638,7 +662,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         };
     }
 
-    private static void ValidatePayloadAgainstSchema(List<FormFieldDef> schema, Dictionary<string, JsonElement> payload)
+    private static void ValidatePayloadAgainstSchema(List<FormFieldDef> schema, Dictionary<string, JsonElement> payload, List<CrossValidationRuleDto>? crossRules = null)
     {
         foreach (var field in schema)
         {
@@ -648,7 +672,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             bool isRequired = field.Required || (field.RequiredWhen != null && EvalCondition(field.RequiredWhen, payload));
             payload.TryGetValue(field.Name, out var val);
             bool isEmpty = val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
-                || (val.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(val.GetString()));
+                || (val.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(val.GetString()))
+                || (val.ValueKind == JsonValueKind.Array && val.GetArrayLength() == 0);
 
             if (isRequired && isEmpty)
                 throw new InvalidOperationException($"Thiếu trường bắt buộc: {field.Label}.");
@@ -677,6 +702,68 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                             : field.ErrorMessage);
                 }
                 catch (RegexMatchTimeoutException) { }
+            }
+        }
+
+        if (crossRules is { Count: > 0 })
+        {
+            foreach (var r in crossRules)
+            {
+                if (string.IsNullOrWhiteSpace(r.LeftField) || string.IsNullOrWhiteSpace(r.RightField)) continue;
+                if (!payload.TryGetValue(r.LeftField, out var lEl) || !payload.TryGetValue(r.RightField, out var rEl)) continue;
+                if (lEl.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined || rEl.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) continue;
+
+                var lStr = lEl.ValueKind == JsonValueKind.String ? (lEl.GetString() ?? "") : lEl.ToString();
+                var rStr = rEl.ValueKind == JsonValueKind.String ? (rEl.GetString() ?? "") : rEl.ToString();
+                if (string.IsNullOrWhiteSpace(lStr) || string.IsNullOrWhiteSpace(rStr)) continue;
+
+                bool ok;
+                if (double.TryParse(lStr, out var lNum) && double.TryParse(rStr, out var rNum))
+                {
+                    ok = r.Op switch
+                    {
+                        "gt" => lNum > rNum,
+                        "gte" => lNum >= rNum,
+                        "lt" => lNum < rNum,
+                        "lte" => lNum <= rNum,
+                        "eq" => Math.Abs(lNum - rNum) < 0.0001,
+                        "neq" => Math.Abs(lNum - rNum) >= 0.0001,
+                        _ => true
+                    };
+                }
+                else if (DateTime.TryParse(lStr, out var lDt) && DateTime.TryParse(rStr, out var rDt))
+                {
+                    ok = r.Op switch
+                    {
+                        "gt" => lDt > rDt,
+                        "gte" => lDt >= rDt,
+                        "lt" => lDt < rDt,
+                        "lte" => lDt <= rDt,
+                        "eq" => lDt == rDt,
+                        "neq" => lDt != rDt,
+                        _ => true
+                    };
+                }
+                else
+                {
+                    int cmp = string.Compare(lStr, rStr, StringComparison.OrdinalIgnoreCase);
+                    ok = r.Op switch
+                    {
+                        "gt" => cmp > 0,
+                        "gte" => cmp >= 0,
+                        "lt" => cmp < 0,
+                        "lte" => cmp <= 0,
+                        "eq" => cmp == 0,
+                        "neq" => cmp != 0,
+                        _ => true
+                    };
+                }
+                if (!ok)
+                {
+                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(r.ErrorMessage)
+                        ? $"Vi phạm quy tắc kiểm tra chéo: {r.RuleName} ({r.LeftField} {r.Op} {r.RightField})."
+                        : r.ErrorMessage);
+                }
             }
         }
     }
@@ -709,9 +796,10 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             throw new InvalidOperationException("Vui lòng xác nhận đồng ý xử lý dữ liệu cá nhân theo Nghị định 13/2023/NĐ-CP.");
 
         var schema = ParseSchema(f.SchemaJson);
+        var crossRules = ParseValidationRules(f.ValidationRulesJson);
         var payload = dto.Data ?? new Dictionary<string, JsonElement>();
         if (!dto.SaveAsDraft)
-            ValidatePayloadAgainstSchema(schema, payload);
+            ValidatePayloadAgainstSchema(schema, payload, crossRules);
 
         var seq = await db.FormSubmissions.CountAsync(s => s.OrgId == f.OrgId) + 1;
         var code = $"SUB-{DateTime.Today:yyyyMMdd}-{seq:0000}";
@@ -721,10 +809,38 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var dataJson = JsonSerializer.Serialize(payload, JsonOpts);
         var payloadHash = Sha256Hex(dataJson);
         var trackingToken = Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+        var now = DateTime.Now;
+        var normalizedAmt = ExtractNormalizedAmount(payload);
 
-        var wfSteps = f.DefaultWorkflowId.HasValue
-            ? await db.WorkflowSteps.Where(w => w.WorkflowId == f.DefaultWorkflowId.Value).OrderBy(w => w.StepNo).ToListAsync()
+        // Dynamic AuthorityMatrix routing (amount / orgUnit threshold -> workflow override + dual sign check)
+        var matrices = await db.AuthorityMatrices.Where(m => m.OrgId == f.OrgId && m.IsActive).ToListAsync();
+        var matchedRule = matrices
+            .Where(m => m.OrgUnitId == null || m.OrgUnitId == f.OrgUnitId)
+            .Where(m => normalizedAmt.HasValue
+                ? (normalizedAmt.Value >= m.MinAmount && (m.MaxAmount <= 0 || normalizedAmt.Value <= m.MaxAmount))
+                : m.MinAmount == 0)
+            .OrderBy(m => m.OrgUnitId.HasValue ? 0 : 1)
+            .ThenByDescending(m => m.MinAmount)
+            .FirstOrDefault();
+
+        long? effectiveWorkflowId = matchedRule?.WorkflowId ?? f.DefaultWorkflowId;
+        var wfSteps = effectiveWorkflowId.HasValue
+            ? await db.WorkflowSteps.Where(w => w.WorkflowId == effectiveWorkflowId.Value).OrderBy(w => w.StepNo).ToListAsync()
             : [];
+
+        if (matchedRule?.RequireDualSign == true && wfSteps.Count == 1)
+        {
+            wfSteps.Add(new WorkflowStep
+            {
+                OrgId = f.OrgId,
+                WorkflowId = effectiveWorkflowId ?? 0,
+                StepNo = 2,
+                StepName = $"Kiểm soát kép ({matchedRule.RuleCode})",
+                ApproverType = "Role",
+                ApproverTarget = "admin@minisso.dev",
+                SlaHours = 12
+            });
+        }
 
         string initialStatus = dto.SaveAsDraft
             ? "Draft"
@@ -732,7 +848,6 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         int totalSteps = Math.Max(1, wfSteps.Count);
         int slaHours = wfSteps.FirstOrDefault()?.SlaHours ?? 24;
-        var now = DateTime.Now;
 
         var sub = new FormSubmission
         {
@@ -740,7 +855,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             FormId = f.Id,
             FormVersionId = f.ActiveVersionId,
             OrgUnitId = f.OrgUnitId,
-            WorkflowId = f.DefaultWorkflowId,
+            WorkflowId = effectiveWorkflowId,
             SubmissionCode = code,
             SubmitterName = dto.SubmitterName.Trim(),
             SubmitterEmail = string.IsNullOrWhiteSpace(dto.SubmitterEmail) ? null : dto.SubmitterEmail.Trim(),
@@ -748,9 +863,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             Status = initialStatus,
             CurrentStepNo = dto.SaveAsDraft ? 0 : 1,
             TotalSteps = totalSteps,
-            Priority = "Normal",
+            Priority = normalizedAmt >= 50_000_000m ? "High" : "Normal",
             DueAt = now.AddHours(slaHours),
-            NormalizedAmountVnd = ExtractNormalizedAmount(payload),
+            NormalizedAmountVnd = normalizedAmt,
             CurrencyCode = payload.ContainsKey("totalCny") ? "CNY" : "VND",
             TrackingTokenHash = Sha256Hex(trackingToken),
             PayloadSha256 = payloadHash,
@@ -761,19 +876,46 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         db.FormSubmissions.Add(sub);
         await db.SaveChangesAsync();
 
+        db.SubmissionRevisions.Add(new SubmissionRevision
+        {
+            OrgId = f.OrgId,
+            SubmissionId = sub.Id,
+            VersionNo = 1,
+            DataJson = dataJson,
+            ChangedBy = sub.SubmitterEmail ?? sub.SubmitterName,
+            ChangeNote = dto.SaveAsDraft ? "Lưu nháp ban đầu" : "Nộp hồ sơ ban đầu",
+            PayloadSha256 = payloadHash,
+            CreatedAt = now
+        });
+
+        var activeDelegations = await db.ApprovalDelegations
+            .Where(d => d.OrgId == f.OrgId && d.Status == "Active" && d.ValidFrom <= now && d.ValidTo >= now)
+            .ToListAsync();
+
+        (string Assignee, string? DelegatedFrom) ResolveAssignee(string rawTarget)
+        {
+            var del = activeDelegations.FirstOrDefault(d =>
+                string.Equals(d.DelegatorEmail, rawTarget, StringComparison.OrdinalIgnoreCase) &&
+                (d.Scope == "All" || d.FormId == f.Id) &&
+                (!normalizedAmt.HasValue || d.MaxLimitVnd <= 0 || normalizedAmt.Value <= d.MaxLimitVnd));
+            return del != null ? (del.DelegateeEmail, del.DelegatorEmail) : (rawTarget, null);
+        }
+
         if (!dto.SaveAsDraft)
         {
             if (wfSteps.Count > 0)
             {
                 foreach (var st in wfSteps)
                 {
+                    var (assignee, delFrom) = ResolveAssignee(st.ApproverTarget);
                     db.ApprovalTasks.Add(new SubmissionApprovalTask
                     {
                         OrgId = f.OrgId,
                         SubmissionId = sub.Id,
                         StepNo = st.StepNo,
                         StepName = st.StepName,
-                        AssignedTo = st.ApproverTarget,
+                        AssignedTo = assignee,
+                        DelegatedFrom = delFrom,
                         Status = st.StepNo == 1 ? "Pending" : "Waiting",
                         DueAt = now.AddHours(st.SlaHours)
                     });
@@ -781,13 +923,15 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             }
             else
             {
+                var (assignee, delFrom) = ResolveAssignee("admin@minisso.dev");
                 db.ApprovalTasks.Add(new SubmissionApprovalTask
                 {
                     OrgId = f.OrgId,
                     SubmissionId = sub.Id,
                     StepNo = 1,
                     StepName = "Thẩm định & Phê duyệt",
-                    AssignedTo = "admin@minisso.dev",
+                    AssignedTo = assignee,
+                    DelegatedFrom = delFrom,
                     Status = "Pending",
                     DueAt = now.AddHours(24)
                 });
@@ -803,12 +947,16 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 ToStatus = initialStatus,
                 ActorEmail = sub.SubmitterEmail ?? sub.SubmitterName,
                 ActorRole = "Submitter",
-                DetailJson = JsonSerializer.Serialize(new { formCode = f.Code, trackingToken }),
+                DetailJson = JsonSerializer.Serialize(new { formCode = f.Code, trackingToken, authorityRule = matchedRule?.RuleCode }),
                 PayloadSha256 = payloadHash,
                 PrevHash = "GENESIS",
                 EntryHash = entryHash,
                 CreatedAt = now
             });
+            await db.SaveChangesAsync();
+        }
+        else
+        {
             await db.SaveChangesAsync();
         }
 
@@ -865,15 +1013,29 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
         if (f != null)
-            ValidatePayloadAgainstSchema(ParseSchema(f.SchemaJson), updatedData);
+            ValidatePayloadAgainstSchema(ParseSchema(f.SchemaJson), updatedData, ParseValidationRules(f.ValidationRulesJson));
 
         var fromStatus = s.Status;
         var json = JsonSerializer.Serialize(updatedData, JsonOpts);
         s.DataJson = json;
         s.PayloadSha256 = Sha256Hex(json);
+        s.NormalizedAmountVnd = ExtractNormalizedAmount(updatedData) ?? s.NormalizedAmountVnd;
         s.ResubmitCount += 1;
         s.Status = s.CurrentStepNo >= 2 ? "Level2Review" : "Level1Review";
         s.ReviewNote = string.IsNullOrWhiteSpace(note) ? "Người nộp đã bổ sung hồ sơ" : note.Trim();
+
+        var prevRevNo = await db.SubmissionRevisions.Where(r => r.SubmissionId == s.Id).Select(r => (int?)r.VersionNo).MaxAsync() ?? 0;
+        db.SubmissionRevisions.Add(new SubmissionRevision
+        {
+            OrgId = s.OrgId,
+            SubmissionId = s.Id,
+            VersionNo = prevRevNo + 1,
+            DataJson = json,
+            ChangedBy = s.SubmitterEmail ?? s.SubmitterName,
+            ChangeNote = s.ReviewNote,
+            PayloadSha256 = s.PayloadSha256,
+            CreatedAt = DateTime.Now
+        });
 
         var curTask = await db.ApprovalTasks.FirstOrDefaultAsync(t => t.SubmissionId == s.Id && t.StepNo == Math.Max(1, s.CurrentStepNo));
         if (curTask != null)
@@ -955,6 +1117,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org && t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
         var audits = await db.AuditLogs.Where(a => a.OrgId == Org && a.SubmissionId == s.Id).OrderBy(a => a.CreatedAt).ToListAsync();
+        var revisions = await db.SubmissionRevisions.Where(r => r.OrgId == Org && r.SubmissionId == s.Id).OrderByDescending(r => r.VersionNo).ToListAsync();
 
         return new
         {
@@ -969,7 +1132,11 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.Reviewer, s.ReviewNote, s.VoidedBy, s.VoidReason, s.VoidedAt,
             s.SubmittedAt, s.ReviewedAt,
             tasks,
-            auditTrail = audits
+            auditTrail = audits,
+            revisions = revisions.Select(r => new
+            {
+                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy, r.ChangeNote, r.PayloadSha256, r.CreatedAt
+            })
         };
     }
 
@@ -1032,6 +1199,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 var json = JsonSerializer.Serialize(dto.UpdatedData, JsonOpts);
                 s.DataJson = json;
                 s.PayloadSha256 = Sha256Hex(json);
+                var prevRevNo = await db.SubmissionRevisions.Where(r => r.SubmissionId == s.Id).Select(r => (int?)r.VersionNo).MaxAsync() ?? 0;
+                db.SubmissionRevisions.Add(new SubmissionRevision
+                {
+                    OrgId = s.OrgId, SubmissionId = s.Id, VersionNo = prevRevNo + 1,
+                    DataJson = json, ChangedBy = actorEmail, ChangeNote = dto.Note?.Trim() ?? "Cập nhật bổ sung nội bộ",
+                    PayloadSha256 = s.PayloadSha256, CreatedAt = now
+                });
             }
             s.ResubmitCount += 1;
             s.Status = s.CurrentStepNo >= 2 ? "Level2Review" : "Level1Review";
@@ -1156,6 +1330,56 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
 
         throw new InvalidOperationException($"Hành động không hợp lệ: {act}");
+    }
+
+    public async Task<object?> GetSubmissionRevisionsAsync(long id)
+    {
+        var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
+        if (s is null) return null;
+        var revs = await db.SubmissionRevisions.Where(r => r.OrgId == Org && r.SubmissionId == id)
+            .OrderByDescending(r => r.VersionNo).ToListAsync();
+        return new
+        {
+            submissionId = s.Id,
+            s.SubmissionCode,
+            items = revs.Select(r => new
+            {
+                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy, r.ChangeNote, r.PayloadSha256, r.CreatedAt
+            })
+        };
+    }
+
+    public async Task<object> SweepSlaEscalationsAsync(string? actor = null, bool allOrgs = false)
+    {
+        var now = DateTime.Now;
+        var overdueTasks = await db.ApprovalTasks
+            .Where(t => (allOrgs || t.OrgId == Org) && t.Status == "Pending" && t.DueAt != null && t.DueAt < now)
+            .ToListAsync();
+
+        var escalatedCodes = new List<string>();
+        var subIds = overdueTasks.Select(t => t.SubmissionId).Distinct().ToList();
+        var subs = subIds.Count > 0
+            ? await db.FormSubmissions.Where(s => subIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id)
+            : new Dictionary<long, FormSubmission>();
+
+        foreach (var t in overdueTasks)
+        {
+            t.Status = "Escalated";
+            t.EscalatedAt = now;
+            t.DecisionNote = "Tự động leo thang SLA do quá hạn xử lý";
+
+            if (subs.TryGetValue(t.SubmissionId, out var sub) && IsActivePending(sub.Status) && sub.Status != "Escalated")
+            {
+                var prev = sub.Status;
+                sub.Status = "Escalated";
+                sub.Priority = "Critical";
+                escalatedCodes.Add(sub.SubmissionCode);
+                await AppendAuditAsync(sub, "SlaEscalate", prev, "Escalated", actor ?? "system-sla-worker", "SlaEngine", $"Quá hạn SLA bước {t.StepNo} ({t.StepName})");
+            }
+        }
+
+        if (overdueTasks.Count > 0) await db.SaveChangesAsync();
+        return new { sweptTasks = overdueTasks.Count, escalatedCount = escalatedCodes.Count, escalatedCodes, checkedAt = now };
     }
 
     private object BuildSubResult(FormSubmission s) => new

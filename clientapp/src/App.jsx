@@ -17,7 +17,9 @@ import {
   SlaPoliciesPage,
   OrganizationsPage,
   LookupsPage,
-  DelegationsPage
+  DelegationsPage,
+  AuthorityMatrixPage,
+  WebhooksRolesPage
 } from './pages/MastersPages';
 
 function LoginGate({ onLoggedIn, notify }) {
@@ -150,6 +152,8 @@ function AppShell() {
               <Route path="/masters/sla-policies" element={<SlaPoliciesPage notify={notify} />} />
               <Route path="/masters/lookups" element={<LookupsPage notify={notify} />} />
               <Route path="/masters/delegations" element={<DelegationsPage notify={notify} />} />
+              <Route path="/masters/authority-matrix" element={<AuthorityMatrixPage notify={notify} />} />
+              <Route path="/masters/webhooks-roles" element={<WebhooksRolesPage notify={notify} />} />
               <Route path="*" element={<DashboardPage notify={notify} />} />
             </Routes>
           )}

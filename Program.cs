@@ -32,6 +32,7 @@ builder.Services.AddScoped<IFormService, FormService>();
 builder.Services.AddScoped<IFormExportService, FormExportService>();
 builder.Services.AddScoped<IMasterAndBiService, MasterAndBiService>();
 builder.Services.AddSingleton<StartupSeedState>();
+builder.Services.AddHostedService<SlaEscalationWorker>();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
 var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
@@ -320,6 +321,14 @@ app.MapGet("/api/v1/export/submissions/{id:long}/form.pdf", async (long id, IFor
         : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
 }).RequireAuthorization();
 
+app.MapGet("/api/v1/export/templates/{id:long}/ledger.pdf", async (long id, IFormExportService exp, CancellationToken ct) =>
+{
+    var file = await exp.ExportTemplateLedgerPdfAsync(id, ct);
+    return file is null
+        ? Results.NotFound(new { error = "Không thấy dải phôi." })
+        : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
+}).RequireAuthorization();
+
 app.MapGet("/api/v1/export/bi.pdf", async (IFormExportService exp, CancellationToken ct) =>
 {
     var file = await exp.ExportBiOverviewPdfAsync(ct);
@@ -400,6 +409,15 @@ app.MapPost("/api/submissions/{id:long}/act", async (long id, SubmissionActionDt
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
+
+app.MapGet("/api/submissions/{id:long}/revisions", async (long id, IFormService svc) =>
+{
+    var revs = await svc.GetSubmissionRevisionsAsync(id);
+    return revs is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(revs);
+}).RequireAuthorization();
+
+app.MapPost("/api/v1/workflows/sla-sweep", async (ClaimsPrincipal u, IFormService svc) =>
+    Results.Ok(await svc.SweepSlaEscalationsAsync(ActorOf(u), allOrgs: false))).RequireAuthorization();
 
 // ===== Organizations & Switch Tenant =====
 app.MapGet("/api/orgs", async (AppDbContext db, ITenantContext tc) =>
@@ -568,6 +586,56 @@ app.MapPut("/api/v1/masters/delegations/{id:long}", async (long id, DelegationDt
     try { return Results.Ok(await m.UpsertDelegationAsync(id, dto)); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
+
+app.MapGet("/api/v1/masters/authority-matrix", async (string? q, int? page, int? pageSize, IMasterAndBiService m) =>
+    Results.Ok(await m.ListAuthorityMatricesAsync(q, page ?? 1, pageSize ?? 15))).RequireAuthorization();
+app.MapPost("/api/v1/masters/authority-matrix", async (AuthorityMatrixDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertAuthorityMatrixAsync(null, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapPut("/api/v1/masters/authority-matrix/{id:long}", async (long id, AuthorityMatrixDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertAuthorityMatrixAsync(id, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapDelete("/api/v1/masters/authority-matrix/{id:long}", async (long id, IMasterAndBiService m) =>
+    await m.DeleteAuthorityMatrixAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+
+app.MapGet("/api/v1/masters/webhooks", async (string? q, int? page, int? pageSize, IMasterAndBiService m) =>
+    Results.Ok(await m.ListWebhooksAsync(q, page ?? 1, pageSize ?? 15))).RequireAuthorization();
+app.MapPost("/api/v1/masters/webhooks", async (WebhookEndpointDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertWebhookAsync(null, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapPut("/api/v1/masters/webhooks/{id:long}", async (long id, WebhookEndpointDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertWebhookAsync(id, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapDelete("/api/v1/masters/webhooks/{id:long}", async (long id, IMasterAndBiService m) =>
+    await m.DeleteWebhookAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
+app.MapPost("/api/v1/masters/webhooks/{id:long}/test", async (long id, IMasterAndBiService m) =>
+{
+    var r = await m.TestTriggerWebhookAsync(id);
+    return r is null ? Results.NotFound(new { error = "Không tìm thấy Webhook." }) : Results.Ok(r);
+}).RequireAuthorization();
+
+app.MapGet("/api/v1/masters/member-roles", async (string? q, int? page, int? pageSize, IMasterAndBiService m) =>
+    Results.Ok(await m.ListMemberRolesAsync(q, page ?? 1, pageSize ?? 15))).RequireAuthorization();
+app.MapPost("/api/v1/masters/member-roles", async (MemberRoleDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertMemberRoleAsync(null, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapPut("/api/v1/masters/member-roles/{id:long}", async (long id, MemberRoleDto dto, IMasterAndBiService m) =>
+{
+    try { return Results.Ok(await m.UpsertMemberRoleAsync(id, dto)); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).RequireAuthorization();
+app.MapDelete("/api/v1/masters/member-roles/{id:long}", async (long id, IMasterAndBiService m) =>
+    await m.DeleteMemberRoleAsync(id) ? Results.Ok(new { ok = true }) : Results.NotFound()).RequireAuthorization();
 
 app.MapGet("/api/v1/reports/bi", async (DateTime? from, DateTime? to, long? orgUnitId, IMasterAndBiService m) =>
     Results.Ok(await m.GetBiReportAsync(from, to, orgUnitId))).RequireAuthorization();

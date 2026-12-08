@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, BarChart3, FileText, PenTool, ClipboardList, Globe,
   FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
-  FileSpreadsheet, Printer, PanelLeftClose, PanelLeftOpen, LogOut, LogIn, ShieldCheck
+  ShieldAlert, Webhook, FileSpreadsheet, Printer, PanelLeftClose, PanelLeftOpen, LogOut, LogIn, ShieldCheck
 } from 'lucide-react';
 import { downloadFile } from '../api';
 
@@ -31,21 +31,28 @@ const NAV_GROUPS = [
       { to: '/masters/categories', label: 'Nhóm Biểu mẫu', icon: FolderKanban },
       { to: '/masters/templates', label: 'Dải số Phôi & Ấn chỉ', icon: Ticket },
       { to: '/masters/workflows', label: 'Quy trình Phê duyệt', icon: GitBranch },
+      { to: '/masters/authority-matrix', label: 'Ma trận Thẩm quyền', icon: ShieldAlert },
       { to: '/masters/org-units', label: 'Phòng ban & Nhóm duyệt', icon: Building2 },
       { to: '/masters/organizations', label: 'Tổ chức & Tenant', icon: Landmark },
       { to: '/masters/sla-policies', label: 'Chính sách SLA', icon: Clock },
       { to: '/masters/lookups', label: 'Từ điển Lookup', icon: BookOpen },
-      { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck }
+      { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck },
+      { to: '/masters/webhooks-roles', label: 'Webhook & Phân quyền', icon: Webhook }
     ]
   }
 ];
 
 export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSwitchOrg, notify, children }) {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
 
   const filteredGroups = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
@@ -59,6 +66,11 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
   const currentOrg = orgs.find((o) => o.current) || orgs[0];
 
   const handleGlobalExcel = async () => {
+    if (!session?.authenticated) {
+      notify?.(false, 'Vui lòng đăng nhập SSO trước khi xuất báo cáo Excel.');
+      onOpenLogin?.();
+      return;
+    }
     try {
       setExporting('xlsx');
       await downloadFile('/api/v1/export/forms.xlsx', 'miniform-bieu-mau.xlsx');
@@ -71,6 +83,11 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
   };
 
   const handleGlobalPdf = async () => {
+    if (!session?.authenticated) {
+      notify?.(false, 'Vui lòng đăng nhập SSO trước khi in / tải báo cáo PDF.');
+      onOpenLogin?.();
+      return;
+    }
     try {
       setExporting('pdf');
       await downloadFile('/api/v1/export/bi.pdf', 'miniform-bi-sla.pdf');
@@ -97,11 +114,14 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
   return (
     <div className="mf-shell">
       <header className="mf-topbar">
-        <div className="mf-brand" onClick={() => navigate('/')}>
-          <div className="mf-brand-mark">MF</div>
-          <div>
-            <div className="mf-brand-name">MiniForm Enterprise</div>
-            <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Kiểm toán SLA</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button type="button" className="mf-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
+          <div className="mf-brand" onClick={() => navigate('/')}>
+            <div className="mf-brand-mark">MF</div>
+            <div>
+              <div className="mf-brand-name">MiniForm Enterprise</div>
+              <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Kiểm toán SLA</div>
+            </div>
           </div>
         </div>
 
@@ -146,7 +166,8 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
       </header>
 
       <div className="mf-body">
-        <aside className={`mf-sidebar ${collapsed ? 'collapsed' : ''}`}>
+        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
+        <aside className={`mf-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="mf-sidebar-head">
             <span className="mf-sidebar-title">Điều hướng Hệ thống</span>
             <button
@@ -178,6 +199,7 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
                       key={item.to}
                       to={item.to}
                       end={item.exact}
+                      onClick={() => setMobileNavOpen(false)}
                       className={({ isActive }) => `mf-nav-link ${isActive ? 'active' : ''}`}
                       title={item.label}
                     >

@@ -84,6 +84,21 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
 
   const canReview = detail && ['Pending', 'Submitted', 'Level1Review', 'Level2Review', 'Level3Review', 'Escalated'].includes(detail.status);
 
+  const sweepSla = async () => {
+    try {
+      const res = await apiFetch('/api/v1/workflows/sla-sweep', { method: 'POST' });
+      notify?.(true, `Đã quét SLA: phát hiện & leo thang ${res.escalatedCount} hồ sơ quá hạn.`);
+      load();
+    } catch (e) { notify?.(false, e.message); }
+  };
+
+  const renderFieldVal = (val) => {
+    if (typeof val === 'boolean') return val ? 'Có' : 'Không';
+    if (Array.isArray(val)) return val.map((r, i) => `#${i + 1}: ${Object.values(r || {}).join(' · ')}`).join(' | ') || '0 dòng';
+    if (val && typeof val === 'object') return JSON.stringify(val);
+    return (val ?? '—').toString();
+  };
+
   return (
     <>
       <MasterDataGrid
@@ -131,6 +146,9 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
               <option value="Rejected">Từ chối</option>
               <option value="Voided">Đã thu hồi (Void)</option>
             </select>
+            <button type="button" className="btn warn sm" onClick={sweepSla}>
+              <AlertTriangle size={14} /> Quét SLA Quá hạn
+            </button>
           </>
         )}
         columns={[
@@ -221,7 +239,7 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
                       return (
                         <tr key={f.name}>
                           <td style={{ fontWeight: 600, width: '42%' }}>{f.label}</td>
-                          <td>{typeof val === 'boolean' ? (val ? 'Có' : 'Không') : (val ?? '—').toString()}</td>
+                          <td>{renderFieldVal(val)}</td>
                         </tr>
                       );
                     })}
@@ -289,7 +307,7 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
               <h3 style={{ fontSize: 13.5, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Shield size={14} color="var(--teal)" /> Nhật ký Kiểm toán Bất biến (SHA-256 Chain)
               </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
                 {(detail.auditTrail || []).map((a) => (
                   <div key={a.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -298,6 +316,22 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
                     </div>
                     <div className="muted">Tác nhân: {a.actorEmail} ({a.actorRole})</div>
                     <div className="mono muted" style={{ fontSize: 10.5 }}>Hash: {a.entryHash?.slice(0, 28)}…</div>
+                  </div>
+                ))}
+              </div>
+
+              <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>4. Lịch sử Phiên bản Dữ liệu (Submission Revisions)</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {(detail.revisions || []).length === 0 ? (
+                  <div className="muted">Chưa có bản ghi phiên bản bổ sung.</div>
+                ) : (detail.revisions || []).map((rev) => (
+                  <div key={rev.id || rev.versionNo} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-subtle)', fontSize: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span className="badge info mono">v{rev.versionNo}</span>
+                      <span className="muted">{fmtDate(rev.createdAt)}</span>
+                    </div>
+                    <div style={{ marginTop: 4 }}><strong>Người sửa:</strong> {rev.changedBy} — {rev.changeNote || 'Cập nhật hồ sơ'}</div>
+                    <div className="mono muted" style={{ fontSize: 10.5, marginTop: 2 }}>SHA256: {(rev.payloadSha256 || '').slice(0, 24)}…</div>
                   </div>
                 ))}
               </div>

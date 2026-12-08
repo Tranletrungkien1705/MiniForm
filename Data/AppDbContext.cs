@@ -22,6 +22,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
     public DbSet<ApprovalDelegation> ApprovalDelegations => Set<ApprovalDelegation>();
     public DbSet<SubmissionApprovalTask> ApprovalTasks => Set<SubmissionApprovalTask>();
     public DbSet<SubmissionAuditLog> AuditLogs => Set<SubmissionAuditLog>();
+    public DbSet<SubmissionRevision> SubmissionRevisions => Set<SubmissionRevision>();
     public DbSet<TenantMemberRole> MemberRoles => Set<TenantMemberRole>();
     public DbSet<WebhookEndpoint> WebhookEndpoints => Set<WebhookEndpoint>();
 
@@ -44,6 +45,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<ApprovalDelegation>().HasIndex(x => new { x.OrgId, x.DelegationCode }).IsUnique();
         b.Entity<SubmissionApprovalTask>().HasIndex(x => new { x.SubmissionId, x.StepNo });
         b.Entity<SubmissionAuditLog>().HasIndex(x => new { x.SubmissionId, x.CreatedAt });
+        b.Entity<SubmissionRevision>().HasIndex(x => new { x.SubmissionId, x.VersionNo }).IsUnique();
         b.Entity<TenantMemberRole>().HasIndex(x => new { x.OrgId, x.UserEmail }).IsUnique();
         b.Entity<WebhookEndpoint>().HasIndex(x => new { x.OrgId, x.EndpointCode }).IsUnique();
     }

@@ -339,3 +339,17 @@ public sealed class WebhookEndpoint
     public DateTime? LastTriggeredAt { get; set; }
     public bool IsActive { get; set; } = true;
 }
+
+/// <summary>Phiên bản dữ liệu nộp hồ sơ (Submission Payload Revision History).</summary>
+public sealed class SubmissionRevision
+{
+    public long Id { get; set; }
+    public Guid OrgId { get; set; }
+    public long SubmissionId { get; set; }
+    public int VersionNo { get; set; } = 1;
+    public string DataJson { get; set; } = "{}";
+    public string ChangedBy { get; set; } = "";
+    public string? ChangeNote { get; set; }
+    public string PayloadSha256 { get; set; } = "";
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
+}

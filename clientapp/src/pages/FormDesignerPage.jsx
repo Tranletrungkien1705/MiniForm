@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Plus, Trash2, ArrowUp, ArrowDown, Save, CheckCircle, Eye } from 'lucide-react';
+import { Plus, Trash2, ArrowUp, ArrowDown, Save, CheckCircle, Eye, GripVertical, ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../api';
 import DynamicFormRenderer from '../components/DynamicFormRenderer';
 
@@ -17,15 +17,19 @@ const FIELD_TYPES = [
   { value: 'file', label: 'Đính kèm chứng từ (file)' },
   { value: 'signature', label: 'Chữ ký điện tử (signature)' },
   { value: 'lookup_master', label: 'Tra cứu Master (lookup_master)' },
-  { value: 'computed', label: 'Trường tự tính (computed)' }
+  { value: 'computed', label: 'Trường tự tính (computed)' },
+  { value: 'repeater_table', label: 'Bảng dòng lặp (repeater_table)' }
 ];
 
-const emptyField = () => ({
+const DEFAULT_REPEATER_COLS = 'item:Hạng mục:text, qty:Số lượng:number, unitPrice:Đơn giá:number';
+
+const emptyField = (type = 'text', label = 'Trường thông tin mới') => ({
   name: '',
-  label: 'Trường thông tin mới',
-  type: 'text',
+  label,
+  type,
   required: true,
   optionsText: '',
+  columnsText: type === 'repeater_table' ? DEFAULT_REPEATER_COLS : '',
   placeholder: '',
   pattern: '',
   errorMessage: '',
@@ -49,6 +53,7 @@ function toBuilderField(f) {
     type: f.type || 'text',
     required: Boolean(f.required),
     optionsText: Array.isArray(f.options) ? f.options.join(', ') : '',
+    columnsText: Array.isArray(f.columns) ? f.columns.map((c) => `${c.name}:${c.label}:${c.type || 'text'}`).join(', ') : '',
     placeholder: f.placeholder || '',
     pattern: f.pattern || '',
     errorMessage: f.errorMessage || '',
@@ -68,6 +73,12 @@ function toApiField(f) {
   const options = ['select', 'radio'].includes(f.type)
     ? f.optionsText.split(',').map((s) => s.trim()).filter(Boolean)
     : null;
+  const columns = f.type === 'repeater_table'
+    ? (f.columnsText || DEFAULT_REPEATER_COLS).split(',').map((part, idx) => {
+      const [cName, cLabel, cType] = part.split(':').map((x) => x.trim());
+      return { name: cName || `col_${idx + 1}`, label: cLabel || cName || `Cột ${idx + 1}`, type: cType === 'number' ? 'number' : 'text' };
+    }).filter((c) => c.name)
+    : null;
   const condObj = f.condTarget !== 'none' && f.condField.trim()
     ? { field: f.condField.trim(), op: f.condOp || 'eq', value: f.condValue }
     : null;
@@ -77,6 +88,7 @@ function toApiField(f) {
     type: f.type,
     required: Boolean(f.required),
     options,
+    columns,
     placeholder: f.placeholder.trim() || null,
     pattern: f.pattern.trim() || null,
     errorMessage: f.errorMessage.trim() || null,
@@ -112,6 +124,8 @@ export default function FormDesignerPage({ notify }) {
   const [categories, setCategories] = useState([]);
   const [workflows, setWorkflows] = useState([]);
   const [orgUnits, setOrgUnits] = useState([]);
+  const [validationRules, setValidationRules] = useState([]);
+  const [dragIdx, setDragIdx] = useState(null);
   const [previewValues, setPreviewValues] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -140,6 +154,7 @@ export default function FormDesignerPage({ notify }) {
         setOrgUnitId(f.orgUnitId ? String(f.orgUnitId) : '');
         setRequirePiiConsent(f.requirePiiConsent ?? true);
         setFields((f.fields || []).map(toBuilderField));
+        setValidationRules(f.validationRules || []);
       })
       .catch((e) => notify?.(false, e.message));
   }, [id]);
@@ -157,6 +172,17 @@ export default function FormDesignerPage({ notify }) {
       copy.splice(next, 0, item);
       return copy;
     });
+  };
+
+  const handleDropReorder = (targetIdx) => {
+    if (dragIdx === null || dragIdx === targetIdx) { setDragIdx(null); return; }
+    setFields((prev) => {
+      const copy = [...prev];
+      const [moved] = copy.splice(dragIdx, 1);
+      copy.splice(targetIdx, 0, moved);
+      return copy;
+    });
+    setDragIdx(null);
   };
 
   const saveForm = async (publishAfter = false) => {
@@ -183,7 +209,8 @@ export default function FormDesignerPage({ notify }) {
             orgUnitId: orgUnitId ? Number(orgUnitId) : null,
             defaultWorkflowId: defaultWorkflowId ? Number(defaultWorkflowId) : null,
             requirePiiConsent,
-            changeSummary
+            changeSummary,
+            validationRules
           })
         });
         savedId = res.id;
@@ -200,7 +227,8 @@ export default function FormDesignerPage({ notify }) {
             fields: apiFields,
             orgUnitId: orgUnitId ? Number(orgUnitId) : null,
             defaultWorkflowId: defaultWorkflowId ? Number(defaultWorkflowId) : null,
-            requirePiiConsent
+            requirePiiConsent,
+            validationRules
           })
         });
         savedId = res.id;
@@ -295,17 +323,51 @@ export default function FormDesignerPage({ notify }) {
 
         <div className="card">
           <div className="card-header">
-            <h2 className="card-title">Danh sách Trường Dữ liệu ({fields.length})</h2>
+            <div>
+              <h2 className="card-title">Danh sách Trường Dữ liệu ({fields.length})</h2>
+              <div className="muted">Kéo thả tay cầm ⋮⋮ hoặc dùng nút mũi tên để sắp xếp thứ tự trường</div>
+            </div>
             <button type="button" className="btn sm" onClick={() => setFields((prev) => [...prev, emptyField()])}>
               <Plus size={14} /> Thêm trường
             </button>
           </div>
 
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12, padding: 8, background: 'var(--brand-soft)', borderRadius: 8, border: '1px solid var(--brand-border)' }}>
+            <span className="muted" style={{ fontSize: 11.5, alignSelf: 'center', fontWeight: 700, color: 'var(--brand)' }}>Thêm nhanh:</span>
+            {[
+              { type: 'text', label: 'Văn bản' },
+              { type: 'currency', label: 'Tiền tệ VNĐ' },
+              { type: 'date', label: 'Ngày' },
+              { type: 'select', label: 'Dropdown' },
+              { type: 'lookup_master', label: 'Tra cứu Master' },
+              { type: 'computed', label: 'Công thức tự tính' },
+              { type: 'repeater_table', label: 'Bảng dòng lặp' },
+              { type: 'signature', label: 'Chữ ký số' }
+            ].map((p) => (
+              <button key={p.type} type="button" className="btn ghost xs" onClick={() => setFields((prev) => [...prev, emptyField(p.type, p.label)])}>
+                + {p.label}
+              </button>
+            ))}
+          </div>
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {fields.map((f, idx) => (
-              <div key={idx} style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface-subtle)' }}>
+              <div
+                key={idx}
+                draggable
+                onDragStart={() => setDragIdx(idx)}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleDropReorder(idx)}
+                style={{
+                  padding: 12, borderRadius: 10,
+                  border: dragIdx === idx ? '2px dashed var(--brand)' : '1px solid var(--border)',
+                  background: 'var(--surface-subtle)'
+                }}
+              >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong className="mono" style={{ fontSize: 12 }}>#{idx + 1} · {f.name || '(tự sinh mã khóa)'}</strong>
+                  <strong className="mono" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'grab' }}>
+                    <GripVertical size={14} color="var(--text-muted)" /> #{idx + 1} · {f.name || '(tự sinh mã khóa)'}
+                  </strong>
                   <div style={{ display: 'flex', gap: 4 }}>
                     <button type="button" className="btn ghost xs" disabled={idx === 0} onClick={() => moveField(idx, -1)}><ArrowUp size={12} /></button>
                     <button type="button" className="btn ghost xs" disabled={idx === fields.length - 1} onClick={() => moveField(idx, 1)}><ArrowDown size={12} /></button>
@@ -338,6 +400,13 @@ export default function FormDesignerPage({ notify }) {
                   <div className="field-group">
                     <label>Các lựa chọn (phân tách bằng dấu phẩy)</label>
                     <input value={f.optionsText} onChange={(e) => updateField(idx, { optionsText: e.target.value })} placeholder="Lựa chọn 1, Lựa chọn 2, Lựa chọn 3" />
+                  </div>
+                )}
+
+                {f.type === 'repeater_table' && (
+                  <div className="field-group">
+                    <label>Cấu trúc cột bảng kê (mã:Nhãn:kiểu, phân tách bằng dấu phẩy)</label>
+                    <input value={f.columnsText || ''} onChange={(e) => updateField(idx, { columnsText: e.target.value })} placeholder={DEFAULT_REPEATER_COLS} />
                   </div>
                 )}
 
@@ -409,6 +478,46 @@ export default function FormDesignerPage({ notify }) {
             ))}
           </div>
         </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ShieldCheck size={16} color="var(--teal)" />
+              <div>
+                <h2 className="card-title">Quy tắc Kiểm tra Chéo Liên trường (Cross-Field Rules)</h2>
+                <div className="muted">Kiểm tra logic ngày / số tiền giữa 2 trường (VD: amount &lt;= budgetLimit)</div>
+              </div>
+            </div>
+            <button
+              type="button" className="btn ghost xs"
+              onClick={() => setValidationRules((prev) => [...prev, { ruleName: `Quy tắc #${prev.length + 1}`, leftField: fields[1]?.name || 'amount', op: 'lte', rightField: fields[0]?.name || 'budgetLimit', errorMessage: 'Giá trị không hợp lệ theo quy tắc kiểm tra chéo.' }])}
+            >
+              <Plus size={12} /> Thêm quy tắc
+            </button>
+          </div>
+          {validationRules.length === 0 ? (
+            <div className="muted">Chưa có quy tắc kiểm tra chéo. Nhấn "+ Thêm quy tắc" để thiết lập.</div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {validationRules.map((r, rIdx) => (
+                <div key={rIdx} style={{ padding: 10, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-subtle)' }}>
+                  <div className="form-grid">
+                    <div className="field-group"><label>Tên quy tắc</label><input value={r.ruleName} onChange={(e) => setValidationRules((prev) => prev.map((x, i) => i === rIdx ? { ...x, ruleName: e.target.value } : x))} /></div>
+                    <div className="field-group"><label>Thông báo lỗi</label><input value={r.errorMessage || ''} onChange={(e) => setValidationRules((prev) => prev.map((x, i) => i === rIdx ? { ...x, errorMessage: e.target.value } : x))} /></div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.6fr 1fr auto', gap: 6, alignItems: 'center' }}>
+                    <input value={r.leftField} onChange={(e) => setValidationRules((prev) => prev.map((x, i) => i === rIdx ? { ...x, leftField: e.target.value } : x))} placeholder="Trường trái (amount)" />
+                    <select value={r.op} onChange={(e) => setValidationRules((prev) => prev.map((x, i) => i === rIdx ? { ...x, op: e.target.value } : x))}>
+                      <option value="lte">&lt;=</option><option value="lt">&lt;</option><option value="gte">&gt;=</option><option value="gt">&gt;</option><option value="eq">=</option><option value="neq">!=</option>
+                    </select>
+                    <input value={r.rightField} onChange={(e) => setValidationRules((prev) => prev.map((x, i) => i === rIdx ? { ...x, rightField: e.target.value } : x))} placeholder="Trường phải (budgetLimit)" />
+                    <button type="button" className="btn danger xs" onClick={() => setValidationRules((prev) => prev.filter((_, i) => i !== rIdx))}><Trash2 size={12} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <div>
@@ -425,7 +534,7 @@ export default function FormDesignerPage({ notify }) {
             <h3 style={{ margin: '2px 0 4px' }}>{title || 'Tiêu đề biểu mẫu'}</h3>
             {description && <div className="muted">{description}</div>}
           </div>
-          <DynamicFormRenderer fields={previewFields} values={previewValues} onChange={setPreviewValues} />
+          <DynamicFormRenderer fields={previewFields} validationRules={validationRules} values={previewValues} onChange={setPreviewValues} />
         </div>
       </div>
     </div>
