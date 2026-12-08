@@ -114,7 +114,10 @@ public sealed class MiniFormPdfWriter : IDisposable
         lock (FontLock)
         {
             if (_fontResolverInitialized) return;
-            GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
+            if (GlobalFontSettings.FontResolver is null)
+            {
+                GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
+            }
             _fontResolverInitialized = true;
         }
     }

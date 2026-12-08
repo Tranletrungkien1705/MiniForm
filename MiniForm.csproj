@@ -9,6 +9,12 @@
     <Compile Remove="MiniForm.Tests\**" />
     <Content Remove="MiniForm.Tests\**" />
     <None Remove="MiniForm.Tests\**" />
+    <Compile Remove="Platform\**" />
+    <Content Remove="Platform\**" />
+    <None Remove="Platform\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="Platform/VinaCore.Core/VinaCore.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.10" />

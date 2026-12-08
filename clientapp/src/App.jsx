@@ -3,6 +3,8 @@ import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LogIn, ShieldCheck } from 'lucide-react';
 import { apiFetch } from './api';
 import Layout from './components/Layout';
+import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
+import { VinaConsentCheckbox, submitVinaConsent, validateVinaConsentState } from './vinacore-ui/components/VinaConsentCheckbox.jsx';
 import DashboardPage from './pages/DashboardPage';
 import FormsListPage from './pages/FormsListPage';
 import FormDesignerPage from './pages/FormDesignerPage';
@@ -26,13 +28,30 @@ function LoginGate({ onLoggedIn, notify }) {
   const [email, setEmail] = useState('admin@minisso.dev');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [consentTier1, setConsentTier1] = useState(false);
+  const [consentTier2, setConsentTier2] = useState(true);
+  const [consentErr, setConsentErr] = useState(false);
 
   const submit = async (e) => {
     e.preventDefault();
+    const consentCheck = validateVinaConsentState(consentTier1);
+    if (!consentCheck.valid) {
+      setConsentErr(true);
+      notify?.(false, consentCheck.message || 'Vui lòng xác nhận đồng ý Mức 1 theo NĐ 13/2023/NĐ-CP.');
+      return;
+    }
     setLoading(true);
     try {
       await apiFetch('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
       const sess = await apiFetch('/api/auth/session');
+      await submitVinaConsent('', {
+        email: email.trim(),
+        fullName: sess?.name || email.trim(),
+        role: sess?.roles?.[0] || 'Vận hành nội bộ',
+        systemCode: 'MiniForm',
+        consentProfileAndLogin: consentTier1,
+        consentPreferencesAndAiHistory: consentTier2
+      }).catch(() => {});
       notify?.(true, `Đăng nhập thành công (${sess.email || email}).`);
       onLoggedIn(sess);
     } catch (err) {
@@ -43,7 +62,7 @@ function LoginGate({ onLoggedIn, notify }) {
   };
 
   return (
-    <div style={{ maxWidth: 440, margin: '40px auto' }}>
+    <div style={{ maxWidth: 480, margin: '32px auto' }}>
       <div className="card">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
           <div style={{ width: 38, height: 38, borderRadius: 10, background: 'var(--brand)', color: '#fff', display: 'grid', placeItems: 'center' }}>
@@ -63,7 +82,17 @@ function LoginGate({ onLoggedIn, notify }) {
             <label>Mật khẩu</label>
             <input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Nhập mật khẩu SSO..." />
           </div>
-          <button type="submit" className="btn" style={{ width: '100%', marginTop: 8 }} disabled={loading}>
+          <div style={{ marginTop: 10, marginBottom: 12 }}>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={consentTier1}
+              consentPreferencesAndAiHistory={consentTier2}
+              onChangeTier1={(v) => { setConsentTier1(v); if (v) setConsentErr(false); }}
+              onChangeTier2={setConsentTier2}
+              showError={consentErr}
+              disabled={loading}
+            />
+          </div>
+          <button type="submit" className="btn" style={{ width: '100%', marginTop: 4 }} disabled={loading || !consentTier1}>
             <LogIn size={15} /> {loading ? 'Đang xác thực...' : 'Đăng nhập SSO'}
           </button>
         </form>
@@ -77,6 +106,13 @@ function AppShell() {
   const [orgs, setOrgs] = useState([]);
   const [toast, setToast] = useState(null);
   const [showLoginModal, setShowLoginModal] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [cEmail, setCEmail] = useState('admin@minisso.dev');
+  const [cName, setCName] = useState('Quản trị Hệ thống');
+  const [cTier1, setCTier1] = useState(false);
+  const [cTier2, setCTier2] = useState(true);
+  const [cBusy, setCBusy] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
   const location = useLocation();
 
   const notify = (ok, msg) => {
@@ -126,6 +162,11 @@ function AppShell() {
           session={session}
           orgs={orgs}
           onOpenLogin={() => setShowLoginModal(true)}
+          onOpenConsent={() => {
+            if (session.email) setCEmail(session.email);
+            if (session.name) setCName(session.name);
+            setConsentOpen(true);
+          }}
           onLogout={handleLogout}
           onSwitchOrg={handleSwitchOrg}
           notify={notify}
@@ -135,7 +176,7 @@ function AppShell() {
           ) : !session.authenticated ? (
             <LoginGate onLoggedIn={(s) => { setSession({ ...s, checked: true }); loadSession(); }} notify={notify} />
           ) : (
-            <Routes>
+            <Routes key={refreshTick}>
               <Route path="/" element={<DashboardPage notify={notify} />} />
               <Route path="/inbox" element={<SubmissionsPage inboxMode notify={notify} />} />
               <Route path="/reports" element={<BiReportsPage notify={notify} />} />
@@ -174,9 +215,93 @@ function AppShell() {
         </div>
       )}
 
+      {consentOpen && (
+        <div className="vc-modal-backdrop" role="dialog" aria-modal="true" aria-label="Quyền riêng tư NĐ 13/2023" onClick={() => setConsentOpen(false)}>
+          <div className="vc-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Quyền riêng tư &amp; Đồng thuận NĐ 13/2023/NĐ-CP</h3>
+              <button type="button" className="vc-btn" onClick={() => setConsentOpen(false)}>Đóng</button>
+            </div>
+            <div className="form-grid" style={{ marginBottom: 12 }}>
+              <div className="field-group">
+                <label>Họ và tên *</label>
+                <input value={cName} onChange={(e) => setCName(e.target.value)} />
+              </div>
+              <div className="field-group">
+                <label>Email *</label>
+                <input type="email" value={cEmail} onChange={(e) => setCEmail(e.target.value)} />
+              </div>
+            </div>
+            <VinaConsentCheckbox
+              consentProfileAndLogin={cTier1}
+              consentPreferencesAndAiHistory={cTier2}
+              onChangeTier1={setCTier1}
+              onChangeTier2={setCTier2}
+              showError={!cTier1}
+              disabled={cBusy}
+            />
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+              <a
+                className="vc-btn"
+                href={`/api/v1/consent/export?download=1&email=${encodeURIComponent(cEmail || session.email || 'admin@minisso.dev')}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Tải bản sao JSON
+              </a>
+              <button
+                type="button"
+                className="vc-btn vc-btn-primary"
+                disabled={cBusy || !cTier1}
+                onClick={async () => {
+                  setCBusy(true);
+                  try {
+                    await submitVinaConsent('', {
+                      email: cEmail,
+                      fullName: cName,
+                      role: session.roles?.[0] || 'Vận hành nội bộ',
+                      systemCode: 'MiniForm',
+                      consentProfileAndLogin: cTier1,
+                      consentPreferencesAndAiHistory: cTier2
+                    });
+                    notify(true, 'Đã ghi nhận đồng thuận NĐ 13/2023/NĐ-CP.');
+                    setConsentOpen(false);
+                  } catch (ex) {
+                    notify(false, ex.message || 'Lỗi lưu đồng thuận.');
+                  } finally {
+                    setCBusy(false);
+                  }
+                }}
+              >
+                {cBusy ? 'Đang lưu...' : 'Xác nhận lưu đồng thuận'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {toast && (
         <div className={`toast ${toast.ok ? 'ok' : 'err'}`}>{toast.msg}</div>
       )}
+
+      <VinaCopilotDrawer
+        key={session.email || 'guest'}
+        botName="FormCopilot"
+        roleLabel={session.roles?.length ? session.roles.join(', ') : 'Vận hành nội bộ · Hành chính · Quản lý duyệt'}
+        suggestedPrompts={[
+          'Danh sách hồ sơ đang chờ tôi duyệt',
+          'Tìm biểu mẫu động về tạm ứng hoặc lái thử',
+          'Kiểm tra điểm nghẽn SLA và hồ sơ quá hạn',
+          'Phê duyệt hồ sơ SUB-2026-0001 đạt yêu cầu'
+        ]}
+        welcomeMessage="Xin chào! Tôi là FormCopilot của MiniForm. Tôi hỗ trợ tra cứu hồ sơ chờ duyệt, tìm biểu mẫu động, kiểm tra điểm nghẽn SLA và duyệt/trả lại hồ sơ (luôn có Thẻ Xác Nhận trước khi ghi DB)."
+        onActionConfirmed={(data) => {
+          if (data?.entityCode) {
+            setRefreshTick((v) => v + 1);
+            notify(true, `FormCopilot đã xác nhận xử lý (${data.entityCode}).`);
+          }
+        }}
+      />
     </>
   );
 }

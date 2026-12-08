@@ -42,7 +42,7 @@ const NAV_GROUPS = [
   }
 ];
 
-export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSwitchOrg, notify, children }) {
+export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent, onLogout, onSwitchOrg, notify, children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
@@ -151,6 +151,10 @@ export default function Layout({ session, orgs = [], onOpenLogin, onLogout, onSw
           <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
             <Globe size={14} /> <span>Link /f/:slug</span>
           </NavLink>
+
+          <button type="button" className="mf-top-btn" onClick={onOpenConsent} title="Quyền riêng tư & Đồng thuận NĐ 13/2023">
+            <ShieldCheck size={14} /> <span>NĐ 13/2023</span>
+          </button>
 
           {session?.authenticated ? (
             <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất">

@@ -11,6 +11,7 @@ using MiniForm.Data;
 using MiniForm.Models;
 using MiniForm.Services;
 using Serilog;
+using VinaCore.Core;
 
 JwtSecurityTokenHandler.DefaultMapInboundClaims = false;
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -31,6 +32,7 @@ builder.Services.AddScoped<ITenantContext, TenantContext>();
 builder.Services.AddScoped<IFormService, FormService>();
 builder.Services.AddScoped<IFormExportService, FormExportService>();
 builder.Services.AddScoped<IMasterAndBiService, MasterAndBiService>();
+builder.Services.AddMiniFormVinaPlatform(conn);
 builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.AddHostedService<SlaEscalationWorker>();
 
@@ -640,10 +642,14 @@ app.MapDelete("/api/v1/masters/member-roles/{id:long}", async (long id, IMasterA
 app.MapGet("/api/v1/reports/bi", async (DateTime? from, DateTime? to, long? orgUnitId, IMasterAndBiService m) =>
     Results.Ok(await m.GetBiReportAsync(from, to, orgUnitId))).RequireAuthorization();
 
+app.UseVinaCorePlatform();
+
 // React SPA BrowserRouter fallback (handles /f/:slug, /forms, /designer, /masters/*, /reports, etc.)
 app.MapFallbackToFile("index.html");
 
 app.Run();
+
+public partial class Program { }
 
 record LoginDto(string? Email, string? Password);
 record RegisterOrgDto(string Name);
