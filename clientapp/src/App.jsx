@@ -287,6 +287,7 @@ function AppShell() {
       <VinaCopilotDrawer
         key={session.email || 'guest'}
         botName="FormCopilot"
+        providerLabel="Gemini 3.5 Flash AI"
         roleLabel={session.roles?.length ? session.roles.join(', ') : 'Vận hành nội bộ · Hành chính · Quản lý duyệt'}
         suggestedPrompts={[
           'Danh sách hồ sơ đang chờ tôi duyệt',

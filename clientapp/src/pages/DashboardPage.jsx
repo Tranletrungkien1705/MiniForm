@@ -4,9 +4,11 @@ import { FileText, Clock, CheckCircle2, AlertTriangle, Ticket, Layers, ArrowRigh
 import { apiFetch, fmtDate, fmtVnd } from '../api';
 import { HorizontalBarChart, StatusDonutChart } from '../components/Charts';
 import { StatusBadge, SlaPill } from '../components/StatusBadge';
+import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap.jsx';
 
 export default function DashboardPage({ notify }) {
   const [data, setData] = useState(null);
+  const [pipeExtra, setPipeExtra] = useState({ authorityCount: 0, slaCount: 0, lookupsCount: 0, categoriesCount: 0 });
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
@@ -16,6 +18,23 @@ export default function DashboardPage({ notify }) {
       .then((res) => { if (alive) setData(res); })
       .catch((e) => { if (alive) notify?.(false, e.message); })
       .finally(() => { if (alive) setLoading(false); });
+
+    Promise.allSettled([
+      apiFetch('/api/v1/masters/authority-matrix?page=1&pageSize=1'),
+      apiFetch('/api/v1/masters/sla-policies?page=1&pageSize=1'),
+      apiFetch('/api/v1/masters/lookups?page=1&pageSize=1'),
+      apiFetch('/api/v1/masters/categories?page=1&pageSize=1')
+    ]).then(([authR, slaR, lkpR, catR]) => {
+      if (!alive) return;
+      const cnt = (r) => (r.status === 'fulfilled' ? (r.value?.totalCount ?? (r.value?.items?.length || 0)) : 0);
+      setPipeExtra({
+        authorityCount: cnt(authR),
+        slaCount: cnt(slaR),
+        lookupsCount: cnt(lkpR),
+        categoriesCount: cnt(catR)
+      });
+    });
+
     return () => { alive = false; };
   }, []);
 
@@ -28,8 +47,105 @@ export default function DashboardPage({ notify }) {
     { label: 'Từ chối', value: data.rejectedSubmissions, color: '#dc2626' }
   ];
 
+  const slaIssues = (data.escalatedSubmissions || 0) + (data.breachedCount || 0);
+  const workflowSteps = [
+    {
+      id: 'b1',
+      stepNo: 1,
+      phase: 'input',
+      title: 'Danh mục Biểu mẫu & Từ điển Dữ liệu',
+      subtitle: `${data.totalForms} biểu mẫu · ${pipeExtra.categoriesCount} nhóm · ${pipeExtra.lookupsCount} từ điển Lookup`,
+      role: 'Quản trị',
+      count: data.totalForms,
+      countLabel: 'biểu mẫu',
+      status: 'ok',
+      to: '/forms'
+    },
+    {
+      id: 'b2',
+      stepNo: 2,
+      phase: 'input',
+      title: 'Thiết kế Form kéo-thả & Điều kiện Logic',
+      subtitle: `${data.publishedForms} đang phát hành · ${data.draftForms} bản nháp & phiên bản`,
+      role: 'Vận hành',
+      count: data.publishedForms,
+      countLabel: 'đang mở',
+      status: 'ok',
+      to: '/designer'
+    },
+    {
+      id: 'b3',
+      stepNo: 3,
+      phase: 'process',
+      title: 'Cấu hình Ma trận Thẩm quyền & SLA',
+      subtitle: `${data.workflowsCount || 0} quy trình · ${pipeExtra.authorityCount} quy tắc thẩm quyền · ${pipeExtra.slaCount} SLA`,
+      role: 'Quản trị',
+      count: (data.workflowsCount || 0) + pipeExtra.authorityCount + pipeExtra.slaCount,
+      countLabel: 'quy tắc/SLA',
+      status: 'ok',
+      to: '/masters/authority-matrix'
+    },
+    {
+      id: 'b4',
+      stepNo: 4,
+      phase: 'process',
+      title: 'Khởi tạo & Nộp Phiếu Yêu cầu',
+      subtitle: `${data.totalSubmissions} hồ sơ đã nộp · ${data.issuedCount} số ấn chỉ đã cấp`,
+      role: 'Nhân viên',
+      count: data.totalSubmissions,
+      countLabel: 'hồ sơ',
+      status: 'ok',
+      to: '/public-runner'
+    },
+    {
+      id: 'b5',
+      stepNo: 5,
+      phase: 'approve',
+      title: 'Phê duyệt Đa tầng / Song song / Trả sửa',
+      subtitle: `${data.pendingSubmissions} hồ sơ chờ duyệt · ${data.returnedSubmissions || 0} trả sửa bổ sung`,
+      role: 'Người duyệt',
+      count: data.pendingSubmissions,
+      pendingCount: data.pendingSubmissions,
+      countLabel: 'chờ duyệt',
+      status: data.pendingSubmissions > 0 ? 'warn' : 'ok',
+      to: '/inbox'
+    },
+    {
+      id: 'b6',
+      stepNo: 6,
+      phase: 'finance',
+      title: 'Tự động Leo thang SLA & Ghi nhận Kết quả',
+      subtitle: `${data.escalatedSubmissions || 0} leo thang · ${data.breachedCount || 0} quá hạn (${data.slaBreachRate}%)`,
+      role: 'Quản lý',
+      count: slaIssues,
+      pendingCount: data.breachedCount || 0,
+      countLabel: 'SLA/leo thang',
+      status: (data.breachedCount || 0) > 0 ? 'danger' : 'ok',
+      to: '/submissions'
+    },
+    {
+      id: 'b7',
+      stepNo: 7,
+      phase: 'done',
+      title: 'Báo cáo TAT, Điểm nghẽn & Ngân sách',
+      subtitle: `${data.approvedSubmissions} hồ sơ hoàn tất · TAT TB ${data.avgTatHours} giờ`,
+      role: 'Lãnh đạo',
+      count: data.approvedSubmissions,
+      countLabel: 'hoàn tất',
+      status: 'ok',
+      to: '/reports'
+    }
+  ];
+
   return (
     <div>
+      <VinaWorkflowMap
+        title="Luồng Biểu mẫu Động & Phê duyệt Đa tầng (7 Bước Đầu – Cuối)"
+        subtitle="Từ Danh mục Biểu mẫu & Form Designer → Ma trận Thẩm quyền & SLA → Nộp Phiếu → Phê duyệt Đa tầng → Leo thang SLA & Báo cáo TAT."
+        steps={workflowSteps}
+        activeStepId={(data.breachedCount || 0) > 0 ? 'b6' : data.pendingSubmissions > 0 ? 'b5' : 'b4'}
+        onSelectStep={(step) => step?.to && navigate(step.to)}
+      />
       <div className="kpi-grid">
         <div className="kpi">
           <div className="kpi-top">

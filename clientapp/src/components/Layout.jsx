@@ -9,34 +9,39 @@ import { downloadFile } from '../api';
 
 const NAV_GROUPS = [
   {
-    group: 'Tổng quan & BI',
-    items: [
-      { to: '/', label: 'Tổng quan Điều hành', icon: LayoutDashboard, exact: true },
-      { to: '/inbox', label: 'Hộp thư Cần tôi duyệt', icon: Inbox },
-      { to: '/reports', label: 'Báo cáo BI & SLA', icon: BarChart3 }
-    ]
-  },
-  {
-    group: 'Biểu mẫu & Phê duyệt',
+    group: 'Tầng 1 · Danh mục & Thiết kế Form (B1–B2)',
     items: [
       { to: '/forms', label: 'Danh mục Biểu mẫu', icon: FileText },
-      { to: '/designer', label: 'Thiết kế Biểu mẫu', icon: PenTool },
-      { to: '/submissions', label: 'Hồ sơ nộp & Duyệt', icon: ClipboardList },
-      { to: '/public-runner', label: 'Chạy thử Công khai', icon: Globe }
+      { to: '/designer', label: 'Thiết kế Form kéo-thả', icon: PenTool },
+      { to: '/masters/categories', label: 'Nhóm Biểu mẫu', icon: FolderKanban },
+      { to: '/masters/lookups', label: 'Từ điển Dữ liệu Lookup', icon: BookOpen },
+      { to: '/masters/templates', label: 'Dải số Phôi & Ấn chỉ', icon: Ticket }
     ]
   },
   {
-    group: 'Danh mục Master Data',
+    group: 'Tầng 2 · Ma trận Thẩm quyền & SLA (B3)',
     items: [
-      { to: '/masters/categories', label: 'Nhóm Biểu mẫu', icon: FolderKanban },
-      { to: '/masters/templates', label: 'Dải số Phôi & Ấn chỉ', icon: Ticket },
       { to: '/masters/workflows', label: 'Quy trình Phê duyệt', icon: GitBranch },
       { to: '/masters/authority-matrix', label: 'Ma trận Thẩm quyền', icon: ShieldAlert },
+      { to: '/masters/sla-policies', label: 'Chính sách SLA & Leo thang', icon: Clock },
       { to: '/masters/org-units', label: 'Phòng ban & Nhóm duyệt', icon: Building2 },
-      { to: '/masters/organizations', label: 'Tổ chức & Tenant', icon: Landmark },
-      { to: '/masters/sla-policies', label: 'Chính sách SLA', icon: Clock },
-      { to: '/masters/lookups', label: 'Từ điển Lookup', icon: BookOpen },
-      { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck },
+      { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck }
+    ]
+  },
+  {
+    group: 'Tầng 3 · Nộp phiếu, Duyệt & Leo thang (B4–B6)',
+    items: [
+      { to: '/public-runner', label: 'Khởi tạo & Nộp Phiếu', icon: Globe },
+      { to: '/inbox', label: 'Hộp thư Cần tôi duyệt', icon: Inbox },
+      { to: '/submissions', label: 'Hồ sơ nộp & Leo thang SLA', icon: ClipboardList }
+    ]
+  },
+  {
+    group: 'Tầng 4 · Điều hành & Báo cáo BI (B7)',
+    items: [
+      { to: '/', label: 'Tổng quan Điều hành (Pipeline)', icon: LayoutDashboard, exact: true },
+      { to: '/reports', label: 'Báo cáo TAT, Điểm nghẽn & BI', icon: BarChart3 },
+      { to: '/masters/organizations', label: 'Tổ chức & Multi-Tenant', icon: Landmark },
       { to: '/masters/webhooks-roles', label: 'Webhook & Phân quyền', icon: Webhook }
     ]
   }
