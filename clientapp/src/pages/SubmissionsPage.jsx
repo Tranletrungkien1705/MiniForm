@@ -2,8 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { CheckCircle2, RotateCcw, XCircle, AlertTriangle, Printer, Shield, Ban, Send } from 'lucide-react';
 import { apiFetch, downloadFile, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../api';
+import { DrawerBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge, SlaPill } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export default function SubmissionsPage({ inboxMode = false, notify }) {
   const [rows, setRows] = useState([]);
@@ -44,6 +46,25 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
   };
 
   useEffect(() => { load(); }, [q, formId, status, page, pageSize, inboxMode]);
+
+  useVinaPageExport({
+    title: inboxMode ? 'Hộp thư Phê duyệt Đa cấp' : 'Sổ tổng hợp Hồ sơ nộp & Phê duyệt Đa cấp',
+    onExportExcel: () => exportTableXlsx(
+      inboxMode ? 'Hộp thư Phê duyệt Đa cấp' : 'Sổ Hồ sơ Nộp MiniForm',
+      inboxMode ? 'HopThuPheDuyet' : 'SoHoSoNop',
+      ['Mã hồ sơ', 'Biểu mẫu', 'Người nộp', 'Email', 'Bước', 'Giá trị VNĐ', 'Trạng thái', 'Người duyệt', 'Ngày nộp'],
+      rows.map((r) => [r.submissionCode, `${r.formCode} - ${r.formTitle}`, r.submitterName, r.submitterEmail || '', `${r.currentStepNo}/${r.totalSteps}`, String(r.normalizedAmountVnd || 0), r.status, r.reviewer || '', fmtDate(r.submittedAt)]),
+      inboxMode ? 'hop-thu-phe-duyet' : 'so-ho-so-nop'
+    ),
+    onExportPdf: () => exportTablePdf(
+      inboxMode ? 'HỘP THƯ PHÊ DUYỆT ĐA CẤP' : 'SỔ TỔNG HỢP HỒ SƠ NỘP',
+      'Danh sách hồ sơ kèm tiến độ cấp duyệt & SLA',
+      ['Mã hồ sơ', 'Biểu mẫu', 'Người nộp', 'Bước', 'Giá trị', 'Trạng thái', 'Người xử lý'],
+      rows.map((r) => [r.submissionCode, r.formCode, r.submitterName, `${r.currentStepNo}/${r.totalSteps}`, r.normalizedAmountVnd ? fmtVnd(r.normalizedAmountVnd) : '—', r.status, r.reviewer || '—']),
+      true,
+      inboxMode ? 'hop-thu-phe-duyet' : 'so-ho-so-nop'
+    )
+  }, [rows, inboxMode]);
 
   const openDetail = async (id) => {
     try {
@@ -114,19 +135,6 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
         totalCount={totalCount}
         onPageChange={setPage}
         onPageSizeChange={(sz) => { setPageSize(sz); setPage(1); }}
-        onExportExcel={() => exportTableXlsx(
-          inboxMode ? 'Hộp thư Phê duyệt' : 'Sổ Hồ sơ Nộp MiniForm',
-          'HoSoNop',
-          ['Mã hồ sơ', 'Biểu mẫu', 'Người nộp', 'Email', 'Bước', 'Giá trị VNĐ', 'Trạng thái', 'Người duyệt', 'Ngày nộp'],
-          rows.map((r) => [r.submissionCode, `${r.formCode} - ${r.formTitle}`, r.submitterName, r.submitterEmail || '', `${r.currentStepNo}/${r.totalSteps}`, String(r.normalizedAmountVnd || 0), r.status, r.reviewer || '', fmtDate(r.submittedAt)])
-        ).catch((e) => notify?.(false, e.message))}
-        onExportPdf={() => exportTablePdf(
-          inboxMode ? 'HỘP THƯ PHÊ DUYỆT ĐA CẤP' : 'SỔ TỔNG HỢP HỒ SƠ NỘP',
-          'Danh sách hồ sơ kèm tiến độ cấp duyệt & SLA',
-          ['Mã hồ sơ', 'Biểu mẫu', 'Người nộp', 'Bước', 'Giá trị', 'Trạng thái', 'Người xử lý'],
-          rows.map((r) => [r.submissionCode, r.formCode, r.submitterName, `${r.currentStepNo}/${r.totalSteps}`, r.normalizedAmountVnd ? fmtVnd(r.normalizedAmountVnd) : '—', r.status, r.reviewer || '—']),
-          true
-        ).catch((e) => notify?.(false, e.message))}
         extraFilters={(
           <>
             <select value={formId} onChange={(e) => { setFormId(e.target.value); setPage(1); }}>
@@ -194,7 +202,7 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
       />
 
       {detail && (
-        <div className="drawer-backdrop" onClick={() => setDetail(null)}>
+        <DrawerBackdrop onClose={() => setDetail(null)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
@@ -337,7 +345,7 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
               </div>
             </div>
           </div>
-        </div>
+        </DrawerBackdrop>
       )}
     </>
   );

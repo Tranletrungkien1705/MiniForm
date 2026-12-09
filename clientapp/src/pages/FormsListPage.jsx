@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Edit3, Globe, Archive, CheckCircle, PauseCircle, History, FileDown, Printer } from 'lucide-react';
-import { apiFetch, downloadFile, fmtDate } from '../api';
+import { apiFetch, downloadFile, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
+import { ModalBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export default function FormsListPage({ notify }) {
   const [rows, setRows] = useState([]);
@@ -29,6 +31,30 @@ export default function FormsListPage({ notify }) {
   };
 
   useEffect(() => { load(); }, [q, status, page, pageSize]);
+
+  useVinaPageExport({
+    title: 'Danh mục Biểu mẫu Động & Phiên bản',
+    onExportExcel: () => exportTableXlsx(
+      'Danh mục Biểu mẫu Động & Phiên bản',
+      'DanhMucBieuMau',
+      ['Mã biểu mẫu', 'Tiêu đề', 'Danh mục', 'Đơn vị', 'Quy trình', 'Số trường', 'Phiên bản', 'Link công khai', 'Tổng hồ sơ', 'Chờ duyệt', 'Trạng thái'],
+      rows.map((f) => [
+        f.code, f.title, f.category, f.orgUnitName || 'Toàn hệ thống', f.workflowName || '1 cấp mặc định',
+        String(f.fieldCount), `v${f.version}`, `/f/${f.publicSlug}`, String(f.submissionsCount), String(f.pendingCount), f.status
+      ]),
+      'danh-muc-bieu-mau-dong'
+    ),
+    onExportPdf: () => exportTablePdf(
+      'DANH MỤC BIỂU MẪU ĐỘNG & PHIÊN BẢN',
+      `Tổng ${rows.length} biểu mẫu theo bộ lọc hiện tại`,
+      ['Mã biểu mẫu', 'Tiêu đề', 'Danh mục', 'Quy trình', 'Trường', 'Phiên bản', 'Hồ sơ', 'Trạng thái'],
+      rows.map((f) => [
+        f.code, f.title, f.category, f.workflowName || '1 cấp', String(f.fieldCount), `v${f.version}`, `${f.submissionsCount} (${f.pendingCount} chờ)`, f.status
+      ]),
+      true,
+      'danh-muc-bieu-mau-dong'
+    )
+  }, [rows]);
 
   const actForm = async (id, action, msg) => {
     try {
@@ -64,8 +90,6 @@ export default function FormsListPage({ notify }) {
         onPageSizeChange={(sz) => { setPageSize(sz); setPage(1); }}
         onCreate={() => navigate('/designer')}
         createLabel="Thiết kế biểu mẫu mới"
-        onExportExcel={() => downloadFile('/api/v1/export/forms.xlsx', 'miniform-bieu-mau.xlsx').catch((e) => notify?.(false, e.message))}
-        onExportPdf={() => downloadFile('/api/v1/export/bi.pdf', 'miniform-bieu-mau.pdf').catch((e) => notify?.(false, e.message))}
         extraFilters={(
           <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             <option value="">Tất cả trạng thái</option>
@@ -162,7 +186,7 @@ export default function FormsListPage({ notify }) {
       />
 
       {versionsModal && (
-        <div className="modal-backdrop" onClick={() => setVersionsModal(null)}>
+        <ModalBackdrop onClose={() => setVersionsModal(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <strong>Lịch sử Phiên bản Bất biến — {versionsModal.form.code}</strong>
@@ -188,7 +212,7 @@ export default function FormsListPage({ notify }) {
               </div>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
     </>
   );

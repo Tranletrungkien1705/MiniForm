@@ -81,7 +81,8 @@ code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--b
 .mf-sidebar.collapsed { width: 62px; min-width: 62px; }
 .mf-sidebar-head { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mf-sidebar-title { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: var(--brand); }
-.mf-collapse-btn { border: 1px solid var(--border); background: #fff; color: var(--brand); width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; }
+.mf-collapse-btn, .mf-sidebar-close { border: 1px solid var(--border); background: #fff; color: var(--brand); width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; cursor: pointer; }
+.mf-sidebar-close { display: none; }
 .mf-sidebar-search { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; }
 .mf-sidebar-search input { width: 100%; padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; font-size: 12.5px; background: var(--surface-subtle); font-family: inherit; }
 .mf-nav-scroll { flex: 1; overflow-y: auto; padding: 8px; }
@@ -220,6 +221,7 @@ tbody tr:hover { background: #f8fafc; }
   .mf-sidebar.collapsed .mf-sidebar-foot { display: flex; }
   .mf-sidebar.collapsed .mf-nav-link { justify-content: flex-start; padding: 8px 10px; }
   .mf-collapse-btn { display: none; }
+  .mf-sidebar-close { display: grid; }
 }
 
 @media (max-width: 768px) {

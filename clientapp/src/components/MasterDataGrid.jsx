@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileSpreadsheet, Printer, Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function MasterDataGrid({
   title,
@@ -33,16 +33,6 @@ export default function MasterDataGrid({
             {subtitle && <div className="muted">{subtitle}</div>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {onExportExcel && (
-              <button type="button" className="btn ghost sm" onClick={onExportExcel}>
-                <FileSpreadsheet size={15} /> Xuất Excel (.xlsx)
-              </button>
-            )}
-            {onExportPdf && (
-              <button type="button" className="btn ghost sm" onClick={onExportPdf}>
-                <Printer size={15} /> In / Tải PDF
-              </button>
-            )}
             {onCreate && (
               <button type="button" className="btn sm" onClick={onCreate}>
                 <Plus size={15} /> {createLabel}

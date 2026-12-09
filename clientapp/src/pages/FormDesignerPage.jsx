@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash2, ArrowUp, ArrowDown, Save, CheckCircle, Eye, GripVertical, ShieldCheck } from 'lucide-react';
-import { apiFetch } from '../api';
+import { apiFetch, exportTablePdf, exportTableXlsx } from '../api';
 import DynamicFormRenderer from '../components/DynamicFormRenderer';
+import { useVinaPageExport } from '../vinacore-ui';
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Văn bản ngắn (text)' },
@@ -247,6 +248,31 @@ export default function FormDesignerPage({ notify }) {
   };
 
   const previewFields = fields.map(toApiField).map((f, i) => ({ ...f, name: f.name || `field_${i}` }));
+
+  useVinaPageExport({
+    title: `Thiết kế Biểu mẫu: ${title || code}`,
+    onExportExcel: () => exportTableXlsx(
+      `Cấu trúc Trường Biểu mẫu ${code}`,
+      'CauTrucBieuMau',
+      ['STT', 'Khóa trường', 'Nhãn hiển thị', 'Kiểu dữ liệu', 'Bắt buộc', 'PII', 'Điều kiện / Công thức'],
+      fields.map((f, i) => [
+        String(i + 1), f.name || `field_${i + 1}`, f.label, f.type,
+        f.required ? 'Có' : 'Không', f.isPii ? 'PII' : 'Thường',
+        f.condTarget !== 'none' ? `${f.condTarget}: ${f.condField} ${f.condOp} ${f.condValue}` : (f.formula || '—')
+      ]),
+      `thiet-ke-bieu-mau-${code}`
+    ),
+    onExportPdf: () => exportTablePdf(
+      `CẤU TRÚC THIẾT KẾ BIỂU MẪU: ${code}`,
+      title || 'Biểu mẫu động chưa đặt tiêu đề',
+      ['STT', 'Khóa trường', 'Nhãn hiển thị', 'Kiểu', 'Bắt buộc', 'PII'],
+      fields.map((f, i) => [
+        String(i + 1), f.name || `field_${i + 1}`, f.label, f.type, f.required ? 'Có' : 'Không', f.isPii ? 'PII' : '—'
+      ]),
+      true,
+      `thiet-ke-bieu-mau-${code}`
+    )
+  }, [code, title, fields]);
 
   return (
     <div className="DesignerGrid">

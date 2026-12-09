@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, FileText, XCircle, Printer } from 'lucide-react';
 import { apiFetch, downloadFile, exportTableXlsx, exportTablePdf, fmtDate } from '../api';
+import { DrawerBackdrop, ModalBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export default function SerialTemplatesPage({ notify }) {
   const [rows, setRows] = useState([]);
@@ -27,6 +29,25 @@ export default function SerialTemplatesPage({ notify }) {
   };
 
   useEffect(() => { load(); }, [q, page, pageSize]);
+
+  useVinaPageExport({
+    title: 'Danh mục Dải số Phôi & Ấn chỉ Tuần tự (BC26)',
+    onExportExcel: () => exportTableXlsx(
+      'Đối soát Dải số Phôi & Ấn chỉ',
+      'PhoiAnChi',
+      ['Mẫu số', 'Ký hiệu', 'Loại', 'Từ số', 'Đến số', 'Số tiếp theo', 'Đã dùng', 'Đã hủy', 'Còn lại', 'Trạng thái'],
+      rows.map((r) => [r.templateNo, r.symbol, r.formType, String(r.fromNo), String(r.toNo), String(r.nextNo), String(r.used), String(r.cancelled), String(r.remaining), r.status]),
+      'danh-muc-phoi-an-chi-bc26'
+    ),
+    onExportPdf: () => exportTablePdf(
+      'BÁO CÁO ĐỐI SOÁT ẤN CHỈ & PHÔI CHỨNG TỪ (BC26)',
+      'Tình hình phát hành, cấp phát và hủy phôi tuần tự',
+      ['Mẫu số', 'Ký hiệu', 'Loại', 'Từ - Đến', 'Đã dùng', 'Hủy', 'Còn lại', 'Trạng thái'],
+      rows.map((r) => [r.templateNo, r.symbol, r.formType, `${r.fromNo}-${r.toNo}`, String(r.used), String(r.cancelled), String(r.remaining), r.status]),
+      true,
+      'danh-muc-phoi-an-chi-bc26'
+    )
+  }, [rows]);
 
   const openReport = async (id) => {
     try {
@@ -82,8 +103,6 @@ export default function SerialTemplatesPage({ notify }) {
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setShowNew(true)}
         createLabel="Phát hành dải phôi"
-        onExportExcel={() => exportTableXlsx('Đối soát Dải số Phôi & Ấn chỉ', 'PhoiAnChi', ['Mẫu số', 'Ký hiệu', 'Loại', 'Từ số', 'Đến số', 'Số tiếp theo', 'Đã dùng', 'Đã hủy', 'Còn lại', 'Trạng thái'], rows.map((r) => [r.templateNo, r.symbol, r.formType, String(r.fromNo), String(r.toNo), String(r.nextNo), String(r.used), String(r.cancelled), String(r.remaining), r.status]))}
-        onExportPdf={() => exportTablePdf('BÁO CÁO ĐỐI SOÁT ẤN CHỈ & PHÔI CHỨNG TỪ (BC26)', 'Tình hình phát hành, cấp phát và hủy phôi tuần tự', ['Mẫu số', 'Ký hiệu', 'Loại', 'Từ - Đến', 'Đã dùng', 'Hủy', 'Còn lại', 'Trạng thái'], rows.map((r) => [r.templateNo, r.symbol, r.formType, `${r.fromNo}-${r.toNo}`, String(r.used), String(r.cancelled), String(r.remaining), r.status]), true)}
         columns={[{ label: 'Mẫu số & Ký hiệu' }, { label: 'Loại chứng từ' }, { label: 'Dải số' }, { label: 'Số tiếp theo' }, { label: 'Đã cấp / Hủy' }, { label: 'Còn lại' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => {
@@ -116,7 +135,7 @@ export default function SerialTemplatesPage({ notify }) {
       />
 
       {showNew && (
-        <div className="modal-backdrop" onClick={() => setShowNew(false)}>
+        <ModalBackdrop onClose={() => setShowNew(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head"><strong>Phát hành Dải số Phôi mới</strong><button type="button" className="btn ghost xs" onClick={() => setShowNew(false)}>Đóng</button></div>
             <div className="modal-body">
@@ -135,11 +154,11 @@ export default function SerialTemplatesPage({ notify }) {
               <button type="button" className="btn sm" onClick={registerTemplate}><Plus size={14} /> Xác nhận phát hành</button>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {drawer && (
-        <div className="drawer-backdrop" onClick={() => setDrawer(null)}>
+        <DrawerBackdrop onClose={() => setDrawer(null)}>
           <div className="drawer" onClick={(e) => e.stopPropagation()}>
             <div className="drawer-head">
               <div>
@@ -197,7 +216,7 @@ export default function SerialTemplatesPage({ notify }) {
               )}
             </div>
           </div>
-        </div>
+        </DrawerBackdrop>
       )}
     </>
   );

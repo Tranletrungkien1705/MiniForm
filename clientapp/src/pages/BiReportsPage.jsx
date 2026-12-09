@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { FileSpreadsheet, Printer, Clock, AlertTriangle, CheckCircle2, Wallet } from 'lucide-react';
+import { Clock, AlertTriangle, CheckCircle2, Wallet } from 'lucide-react';
 import { apiFetch, downloadFile, exportTableXlsx, fmtVnd } from '../api';
 import { HorizontalBarChart, AgingBucketChart } from '../components/Charts';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export default function BiReportsPage({ notify }) {
   const [bi, setBi] = useState(null);
@@ -32,6 +33,25 @@ export default function BiReportsPage({ notify }) {
     loadBi();
   }, [fromDate, toDate, orgUnitId]);
 
+  useVinaPageExport({
+    title: 'Báo cáo Quản trị BI, SLA & Điểm nghẽn Phê duyệt',
+    onExportExcel: () => {
+      const bottlenecks = bi?.approverBottlenecks || [];
+      return exportTableXlsx(
+        'Báo cáo Quản trị BI & Hiệu suất Phê duyệt SLA',
+        'ApproverBottleneck',
+        ['Người duyệt', 'Email', 'Đang chờ', 'Đã duyệt', 'Trả sửa', 'Từ chối', 'Quá hạn/Leo thang', 'TAT TB (giờ)', '% Trễ SLA'],
+        bottlenecks.map((a) => [
+          a.displayName, a.approverEmail, String(a.pendingQueue), String(a.approvedCount),
+          String(a.returnedCount), String(a.rejectedCount), String(a.escalatedOrOverdue),
+          String(a.avgStepTatHours), `${a.slaBreachPct}%`
+        ]),
+        'bao-cao-bi-sla-diem-nghen'
+      );
+    },
+    onExportPdf: () => downloadFile('/api/v1/export/bi.pdf', 'bao-cao-bi-sla-diem-nghen.pdf')
+  }, [bi]);
+
   if (loading && !bi) return <div className="card">Đang tổng hợp dữ liệu BI &amp; SLA...</div>;
   if (!bi) return <div className="card">Không có dữ liệu báo cáo.</div>;
 
@@ -39,19 +59,6 @@ export default function BiReportsPage({ notify }) {
     kpis, volumeByForm = [], agingBuckets = [], approverBottlenecks = [],
     slaByCategory = [], slaByWorkflow = [], rejectionPareto = [], bc26Reconciliation = null, webhookSummary = null
   } = bi;
-
-  const exportBiXlsx = () => {
-    exportTableXlsx(
-      'Báo cáo Quản trị BI & Hiệu suất Phê duyệt SLA',
-      'ApproverBottleneck',
-      ['Người duyệt', 'Email', 'Đang chờ', 'Đã duyệt', 'Trả sửa', 'Từ chối', 'Quá hạn/Leo thang', 'TAT TB (giờ)', '% Trễ SLA'],
-      approverBottlenecks.map((a) => [
-        a.displayName, a.approverEmail, String(a.pendingQueue), String(a.approvedCount),
-        String(a.returnedCount), String(a.rejectedCount), String(a.escalatedOrOverdue),
-        String(a.avgStepTatHours), `${a.slaBreachPct}%`
-      ])
-    ).catch((e) => notify?.(false, e.message));
-  };
 
   return (
     <div>
@@ -67,12 +74,6 @@ export default function BiReportsPage({ notify }) {
           <option value="">Tất cả phòng ban</option>
           {orgUnits.map((u) => <option key={u.id} value={u.id}>{u.unitName}</option>)}
         </select>
-        <button type="button" className="btn ghost sm" onClick={exportBiXlsx}>
-          <FileSpreadsheet size={15} /> Xuất Excel (.xlsx)
-        </button>
-        <button type="button" className="btn sm" onClick={() => downloadFile('/api/v1/export/bi.pdf', 'miniform-bi-sla.pdf').catch((e) => notify?.(false, e.message))}>
-          <Printer size={15} /> In / Tải PDF
-        </button>
       </div>
 
       <div className="kpi-grid">

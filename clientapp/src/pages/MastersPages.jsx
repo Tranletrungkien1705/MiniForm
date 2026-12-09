@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Edit3, Trash2, Plus } from 'lucide-react';
 import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../api';
+import { ModalBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 
 function CrudModal({ title, onClose, onSave, saving, children }) {
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <ModalBackdrop onClose={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>{title}</strong>
@@ -22,7 +24,7 @@ function CrudModal({ title, onClose, onSave, saving, children }) {
           </div>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
 
@@ -63,6 +65,12 @@ export function FormCategoriesPage({ notify }) {
     } catch (e) { notify?.(false, e.message); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Nhóm Biểu mẫu',
+    onExportExcel: () => exportTableXlsx('Danh mục Nhóm Biểu mẫu', 'NhomBieuMau', ['Mã', 'Tên nhóm', 'SLA mặc định (h)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, String(r.defaultSlaHours), String(r.retentionDays), String(r.formsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), 'nhom-bieu-mau'),
+    onExportPdf: () => exportTablePdf('DANH MỤC NHÓM BIỂU MẪU', 'Phân loại nghiệp vụ & SLA mặc định', ['Mã', 'Tên nhóm', 'SLA (giờ)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, `${r.defaultSlaHours}h`, `${r.retentionDays}d`, String(r.formsCount), r.isActive ? 'Active' : 'Inactive']), false, 'nhom-bieu-mau')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -71,8 +79,6 @@ export function FormCategoriesPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ code: '', name: '', colorHex: '#4f46e5', defaultSlaHours: 24, retentionDays: 1825, sortOrder: rows.length + 1, isActive: true })}
-        onExportExcel={() => exportTableXlsx('Danh mục Nhóm Biểu mẫu', 'NhomBieuMau', ['Mã', 'Tên nhóm', 'SLA mặc định (h)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, String(r.defaultSlaHours), String(r.retentionDays), String(r.formsCount), r.isActive ? 'Hoạt động' : 'Ngưng']))}
-        onExportPdf={() => exportTablePdf('DANH MỤC NHÓM BIỂU MẪU', 'Phân loại nghiệp vụ & SLA mặc định', ['Mã', 'Tên nhóm', 'SLA (giờ)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, `${r.defaultSlaHours}h`, `${r.retentionDays}d`, String(r.formsCount), r.isActive ? 'Active' : 'Inactive']))}
         columns={[{ label: 'Mã nhóm' }, { label: 'Tên nhóm' }, { label: 'SLA mặc định' }, { label: 'Lưu trữ' }, { label: 'Số biểu mẫu' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -137,6 +143,12 @@ export function OrgUnitsPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Phòng ban & Nhóm Duyệt',
+    onExportExcel: () => exportTableXlsx('Danh mục Phòng ban & Nhóm duyệt', 'PhongBan', ['Mã đơn vị', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng VNĐ', 'Trạng thái'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '', r.managerEmail || '', String(r.monthlyBudgetLimitVnd), r.isActive ? 'Hoạt động' : 'Ngưng']), 'phong-ban-nhom-duyet'),
+    onExportPdf: () => exportTablePdf('DANH MỤC PHÒNG BAN & NHÓM DUYỆT', 'Cơ cấu tổ chức & hạn mức ngân sách', ['Mã', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '—', r.managerEmail || '—', fmtVnd(r.monthlyBudgetLimitVnd)]), true, 'phong-ban-nhom-duyet')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -145,8 +157,6 @@ export function OrgUnitsPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ unitCode: '', unitName: '', unitType: 'Department', costCenterCode: '', managerEmail: '', monthlyBudgetLimitVnd: 100000000, isActive: true })}
-        onExportExcel={() => exportTableXlsx('Danh mục Phòng ban & Nhóm duyệt', 'PhongBan', ['Mã đơn vị', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng VNĐ', 'Trạng thái'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '', r.managerEmail || '', String(r.monthlyBudgetLimitVnd), r.isActive ? 'Hoạt động' : 'Ngưng']))}
-        onExportPdf={() => exportTablePdf('DANH MỤC PHÒNG BAN & NHÓM DUYỆT', 'Cơ cấu tổ chức & hạn mức ngân sách', ['Mã', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '—', r.managerEmail || '—', fmtVnd(r.monthlyBudgetLimitVnd)]), true)}
         columns={[{ label: 'Mã đơn vị' }, { label: 'Tên phòng ban / Nhóm' }, { label: 'Loại' }, { label: 'Cost Center' }, { label: 'Email Quản lý' }, { label: 'Hạn mức tháng', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -219,6 +229,12 @@ export function WorkflowsPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Quy trình Phê duyệt Đa cấp',
+    onExportExcel: () => exportTableXlsx('Danh mục Quy trình Phê duyệt', 'QuyTrinhDuyet', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu áp dụng', 'Chống tự duyệt', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.allowSelfApproval ? 'Cho phép' : 'Cấm tự duyệt', r.isActive ? 'Hoạt động' : 'Ngưng']), 'quy-trinh-phe-duyet'),
+    onExportPdf: () => exportTablePdf('DANH MỤC QUY TRÌNH PHÊ DUYỆT ĐA CẤP', 'Chuỗi cấp duyệt, SLA & kiểm soát Maker != Checker', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.isActive ? 'Active' : 'Inactive']), false, 'quy-trinh-phe-duyet')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -233,8 +249,6 @@ export function WorkflowsPage({ notify }) {
             { stepNo: 2, stepName: 'Cấp 2: Kế toán trưởng / CFO', approverType: 'Role', approverTarget: 'ketoan@vinacore.vn', approvalMode: 'AnyOne', slaHours: 12, allowReturnForFix: true }
           ]
         })}
-        onExportExcel={() => exportTableXlsx('Danh mục Quy trình Phê duyệt', 'QuyTrinhDuyet', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu áp dụng', 'Chống tự duyệt', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.allowSelfApproval ? 'Cho phép' : 'Cấm tự duyệt', r.isActive ? 'Hoạt động' : 'Ngưng']))}
-        onExportPdf={() => exportTablePdf('DANH MỤC QUY TRÌNH PHÊ DUYỆT ĐA CẤP', 'Chuỗi cấp duyệt, SLA & kiểm soát Maker != Checker', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.isActive ? 'Active' : 'Inactive']))}
         columns={[{ label: 'Mã quy trình' }, { label: 'Tên quy trình & Các bước' }, { label: 'Định tuyến' }, { label: 'Kiểm soát' }, { label: 'Biểu mẫu dùng' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -345,6 +359,12 @@ export function SlaPoliciesPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Chính sách SLA & Leo thang Tự động',
+    onExportExcel: () => exportTableXlsx('Danh mục Chính sách SLA', 'ChinhSachSLA', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi (h)', 'Duyệt (h)', 'Cảnh báo %', 'Leo thang tới', 'Trạng thái'], rows.map((r) => [r.policyCode, r.name, r.priority, String(r.targetResponseHours), String(r.targetApprovalHours), `${r.warnAtPercent}%`, r.escalateToRole, r.isActive ? 'Active' : 'Inactive']), 'chinh-sach-sla'),
+    onExportPdf: () => exportTablePdf('DANH MỤC CHÍNH SÁCH SLA & LEO THANG', 'Cam kết thời gian xử lý hồ sơ theo mức độ ưu tiên', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi', 'Hạn duyệt', 'Leo thang tới'], rows.map((r) => [r.policyCode, r.name, r.priority, `${r.targetResponseHours}h`, `${r.targetApprovalHours}h`, r.escalateToRole]), false, 'chinh-sach-sla')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -353,8 +373,6 @@ export function SlaPoliciesPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ policyCode: '', name: '', priority: 'Normal', targetResponseHours: 4, targetApprovalHours: 24, warnAtPercent: 75, escalateAtPercent: 100, escalateToRole: 'SystemTenantAdmin', autoActionOnBreach: 'Escalate', isActive: true })}
-        onExportExcel={() => exportTableXlsx('Danh mục Chính sách SLA', 'ChinhSachSLA', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi (h)', 'Duyệt (h)', 'Cảnh báo %', 'Leo thang tới', 'Trạng thái'], rows.map((r) => [r.policyCode, r.name, r.priority, String(r.targetResponseHours), String(r.targetApprovalHours), `${r.warnAtPercent}%`, r.escalateToRole, r.isActive ? 'Active' : 'Inactive']))}
-        onExportPdf={() => exportTablePdf('DANH MỤC CHÍNH SÁCH SLA & LEO THANG', 'Cam kết thời gian xử lý hồ sơ theo mức độ ưu tiên', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi', 'Hạn duyệt', 'Leo thang tới'], rows.map((r) => [r.policyCode, r.name, r.priority, `${r.targetResponseHours}h`, `${r.targetApprovalHours}h`, r.escalateToRole]))}
         columns={[{ label: 'Mã SLA' }, { label: 'Tên chính sách' }, { label: 'Mức ưu tiên' }, { label: 'Phản hồi' }, { label: 'Hạn duyệt' }, { label: 'Leo thang tới' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -422,6 +440,12 @@ export function OrganizationsPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Tổ chức & Multi-Tenant',
+    onExportExcel: () => exportTableXlsx('Danh mục Tổ chức', 'ToChuc', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Active' : 'Inactive']), 'to-chuc-tenant'),
+    onExportPdf: () => exportTablePdf('DANH MỤC TỔ CHỨC & TENANT', 'Thông tin gói dịch vụ và sản lượng sử dụng', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Biểu mẫu', 'Hồ sơ'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '—', r.planTier, String(r.activeFormsCount), String(r.submissionsCount)]), false, 'to-chuc-tenant')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -430,8 +454,6 @@ export function OrganizationsPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ orgCode: '', name: '', taxCode: '', planTier: 'Enterprise', monthlySubQuota: 10000, isActive: true })}
-        onExportExcel={() => exportTableXlsx('Danh mục Tổ chức', 'ToChuc', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Active' : 'Inactive']))}
-        onExportPdf={() => exportTablePdf('DANH MỤC TỔ CHỨC & TENANT', 'Thông tin gói dịch vụ và sản lượng sử dụng', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Biểu mẫu', 'Hồ sơ'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '—', r.planTier, String(r.activeFormsCount), String(r.submissionsCount)]))}
         columns={[{ label: 'Mã Tổ chức' }, { label: 'Tên Tổ chức' }, { label: 'Mã số thuế' }, { label: 'Gói / Quota' }, { label: 'API Key' }, { label: 'Sử dụng' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -497,6 +519,12 @@ export function LookupsPage({ notify }) {
     } catch (e) { notify?.(false, e.message); }
   };
 
+  useVinaPageExport({
+    title: 'Từ điển Dữ liệu Dùng chung (Lookup)',
+    onExportExcel: () => exportTableXlsx('Từ điển Dữ liệu Lookup', 'Lookup', ['Mã bảng', 'Tên bảng', 'Nguồn', 'Số mục', 'Chi tiết'], rows.map((r) => [r.code, r.name, r.sourceType, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]), 'tu-dien-du-lieu-lookup'),
+    onExportPdf: () => exportTablePdf('TỪ ĐIỂN DỮ LIỆU DÙNG CHUNG', 'Danh mục chuẩn liên kết trường lookup_master', ['Mã bảng', 'Tên từ điển', 'Số mục', 'Các giá trị'], rows.map((r) => [r.code, r.name, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]), false, 'tu-dien-du-lieu-lookup')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -504,8 +532,6 @@ export function LookupsPage({ notify }) {
         subtitle="Danh mục chuẩn hóa cho Showroom, Kho hàng, Trung tâm chi phí — liên kết động vào trường lookup_master"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
-        onExportExcel={() => exportTableXlsx('Từ điển Dữ liệu Lookup', 'Lookup', ['Mã bảng', 'Tên bảng', 'Nguồn', 'Số mục', 'Chi tiết'], rows.map((r) => [r.code, r.name, r.sourceType, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]))}
-        onExportPdf={() => exportTablePdf('TỪ ĐIỂN DỮ LIỆU DÙNG CHUNG', 'Danh mục chuẩn liên kết trường lookup_master', ['Mã bảng', 'Tên từ điển', 'Số mục', 'Các giá trị'], rows.map((r) => [r.code, r.name, String((r.items || []).length), (r.items || []).map((i) => i.label).join(', ')]))}
         columns={[{ label: 'Mã từ điển' }, { label: 'Tên từ điển' }, { label: 'Nguồn' }, { label: 'Các mục dữ liệu' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -566,6 +592,12 @@ export function DelegationsPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: 'Danh mục Ủy quyền Phê duyệt',
+    onExportExcel: () => exportTableXlsx('Danh mục Ủy quyền', 'UyQuyen', ['Mã', 'Người ủy quyền', 'Người nhận', 'Phạm vi', 'Trần hạn mức', 'Từ ngày', 'Đến ngày', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, r.scope, String(r.maxLimitVnd), fmtDate(r.validFrom), fmtDate(r.validTo), r.status]), 'uy-quyen-phe-duyet'),
+    onExportPdf: () => exportTablePdf('DANH MỤC ỦY QUYỀN PHÊ DUYỆT', 'Theo dõi thời hạn và trần phê duyệt ủy quyền', ['Mã', 'Người ủy quyền', 'Người nhận', 'Trần VNĐ', 'Hiệu lực đến', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, fmtVnd(r.maxLimitVnd), fmtDate(r.validTo), r.status]), false, 'uy-quyen-phe-duyet')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -574,8 +606,6 @@ export function DelegationsPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ delegationCode: '', delegatorEmail: '', delegateeEmail: '', scope: 'All', maxLimitVnd: 50000000, validFrom: new Date().toISOString().slice(0, 16), validTo: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16), reason: '', status: 'Active' })}
-        onExportExcel={() => exportTableXlsx('Danh mục Ủy quyền', 'UyQuyen', ['Mã', 'Người ủy quyền', 'Người nhận', 'Phạm vi', 'Trần hạn mức', 'Từ ngày', 'Đến ngày', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, r.scope, String(r.maxLimitVnd), fmtDate(r.validFrom), fmtDate(r.validTo), r.status]))}
-        onExportPdf={() => exportTablePdf('DANH MỤC ỦY QUYỀN PHÊ DUYỆT', 'Theo dõi thời hạn và trần phê duyệt ủy quyền', ['Mã', 'Người ủy quyền', 'Người nhận', 'Trần VNĐ', 'Hiệu lực đến', 'Trạng thái'], rows.map((r) => [r.delegationCode, r.delegatorEmail, r.delegateeEmail, fmtVnd(r.maxLimitVnd), fmtDate(r.validTo), r.status]))}
         columns={[{ label: 'Mã UQ' }, { label: 'Người ủy quyền' }, { label: 'Người nhận ủy quyền' }, { label: 'Trần hạn mức' }, { label: 'Hiệu lực' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -668,6 +698,12 @@ export function AuthorityMatrixPage({ notify }) {
     } catch (e) { notify?.(false, e.message); }
   };
 
+  useVinaPageExport({
+    title: 'Ma trận Thẩm quyền Tài chính',
+    onExportExcel: () => exportTableXlsx('Ma trận Thẩm quyền Tài chính', 'ThamQuyen', ['Mã rule', 'Phạm vi', 'Đơn vị', 'Từ mức', 'Đến mức', 'Vai trò duyệt', 'Quy trình định tuyến', 'Kiểm soát kép', 'Trạng thái'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, String(r.minAmount), String(r.maxAmount), r.requiredRole, r.workflowName, r.requireDualSign ? 'Bắt buộc 2 chữ ký' : '1 chữ ký', r.isActive ? 'Hoạt động' : 'Ngưng']), 'ma-tran-tham-quyen'),
+    onExportPdf: () => exportTablePdf('MA TRẬN THẨM QUYỀN PHÊ DUYỆT', 'Định tuyến quy trình tự động theo hạn mức ngân sách', ['Mã', 'Phạm vi', 'Đơn vị', 'Ngưỡng (VNĐ)', 'Quy trình', 'Kiểm soát kép'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, `${fmtVnd(r.minAmount)} - ${r.maxAmount > 0 ? fmtVnd(r.maxAmount) : 'Không giới hạn'}`, r.workflowName, r.requireDualSign ? 'Dual-Sign' : 'Standard']), true, 'ma-tran-tham-quyen')
+  }, [rows]);
+
   return (
     <>
       <MasterDataGrid
@@ -676,8 +712,6 @@ export function AuthorityMatrixPage({ notify }) {
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
         onCreate={() => setEditing({ ruleCode: '', scopeType: 'Expense', orgUnitId: '', currencyCode: 'VND', minAmount: 10000000, maxAmount: 100000000, requiredRole: 'CFO', workflowId: workflows[0]?.id || '', requireDualSign: true, isActive: true })}
-        onExportExcel={() => exportTableXlsx('Ma trận Thẩm quyền Tài chính', 'ThamQuyen', ['Mã rule', 'Phạm vi', 'Đơn vị', 'Từ mức', 'Đến mức', 'Vai trò duyệt', 'Quy trình định tuyến', 'Kiểm soát kép', 'Trạng thái'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, String(r.minAmount), String(r.maxAmount), r.requiredRole, r.workflowName, r.requireDualSign ? 'Bắt buộc 2 chữ ký' : '1 chữ ký', r.isActive ? 'Hoạt động' : 'Ngưng']))}
-        onExportPdf={() => exportTablePdf('MA TRẬN THẨM QUYỀN PHÊ DUYỆT', 'Định tuyến quy trình tự động theo hạn mức ngân sách', ['Mã', 'Phạm vi', 'Đơn vị', 'Ngưỡng (VNĐ)', 'Quy trình', 'Kiểm soát kép'], rows.map((r) => [r.ruleCode, r.scopeType, r.orgUnitName, `${fmtVnd(r.minAmount)} - ${r.maxAmount > 0 ? fmtVnd(r.maxAmount) : 'Không giới hạn'}`, r.workflowName, r.requireDualSign ? 'Dual-Sign' : 'Standard']), true)}
         columns={[{ label: 'Mã quy tắc' }, { label: 'Phạm vi & Đơn vị' }, { label: 'Khoảng hạn mức' }, { label: 'Vai trò duyệt' }, { label: 'Quy trình định tuyến' }, { label: 'Kiểm soát kép' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -776,6 +810,18 @@ export function WebhooksRolesPage({ notify }) {
     } catch (e) { notify?.(false, e.message); } finally { setSaving(false); }
   };
 
+  useVinaPageExport({
+    title: tab === 'webhooks' ? 'Cấu hình Webhook Liên hệ thống' : 'Phân quyền Thành viên & Hạn mức Duyệt (RBAC)',
+    onExportExcel: () =>
+      tab === 'webhooks'
+        ? exportTableXlsx('Danh mục Webhook MiniForm', 'Webhooks', ['Mã', 'Hệ thống đích', 'URL', 'Sự kiện', 'Tỷ lệ thành công', 'Lần gọi cuối', 'Trạng thái'], hooks.map((h) => [h.endpointCode, h.targetApp, h.targetUrl, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt), h.isActive ? 'Hoạt động' : 'Tắt']), 'webhook-lien-he-thong')
+        : exportTableXlsx('Danh mục Phân quyền Thành viên', 'RBAC', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức duyệt VNĐ', 'Trạng thái'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, String(r.maxApprovalLimitVnd), r.isActive ? 'Hoạt động' : 'Khóa']), 'phan-quyen-thanh-vien-rbac'),
+    onExportPdf: () =>
+      tab === 'webhooks'
+        ? exportTablePdf('DANH MỤC WEBHOOK LIÊN HỆ THỐNG', 'Giám sát tích hợp sự kiện MiniForm', ['Mã', 'Ứng dụng', 'Sự kiện', 'Tỷ lệ %', 'Lần cuối'], hooks.map((h) => [h.endpointCode, h.targetApp, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt)]), false, 'webhook-lien-he-thong')
+        : exportTablePdf('DANH MỤC PHÂN QUYỀN & HẠN MỨC DUYỆT', 'Kiểm soát vai trò phê duyệt nội bộ', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức VNĐ'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, fmtVnd(r.maxApprovalLimitVnd)]), false, 'phan-quyen-thanh-vien-rbac')
+  }, [tab, hooks, roles]);
+
   return (
     <>
       <div className="mf-tabs">
@@ -790,8 +836,6 @@ export function WebhooksRolesPage({ notify }) {
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={hookTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
           onCreate={() => setEditingHook({ endpointCode: '', targetApp: 'MiniHR', targetUrl: 'https://minihr.onrender.com/api/hooks/forms', subscribedEvents: 'submission.approved,submission.voided', timeoutMs: 5000, isActive: true })}
-          onExportExcel={() => exportTableXlsx('Danh mục Webhook MiniForm', 'Webhooks', ['Mã', 'Hệ thống đích', 'URL', 'Sự kiện', 'Tỷ lệ thành công', 'Lần gọi cuối', 'Trạng thái'], hooks.map((h) => [h.endpointCode, h.targetApp, h.targetUrl, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt), h.isActive ? 'Hoạt động' : 'Tắt']))}
-          onExportPdf={() => exportTablePdf('DANH MỤC WEBHOOK LIÊN HỆ THỐNG', 'Giám sát tích hợp sự kiện MiniForm', ['Mã', 'Ứng dụng', 'Sự kiện', 'Tỷ lệ %', 'Lần cuối'], hooks.map((h) => [h.endpointCode, h.targetApp, h.subscribedEvents, `${h.successRatePct}%`, fmtDate(h.lastTriggeredAt)]))}
           columns={[{ label: 'Mã Endpoint' }, { label: 'Ứng dụng đích' }, { label: 'Target URL & Sự kiện' }, { label: 'Tỷ lệ thành công' }, { label: 'Lần gọi cuối' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
           rows={hooks}
           renderRow={(r) => (
@@ -818,8 +862,6 @@ export function WebhooksRolesPage({ notify }) {
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={roleTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
           onCreate={() => setEditingRole({ userEmail: '', displayName: '', roleName: 'DepartmentApprover', maxApprovalLimitVnd: 50000000, isActive: true })}
-          onExportExcel={() => exportTableXlsx('Danh mục Phân quyền Thành viên', 'RBAC', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức duyệt VNĐ', 'Trạng thái'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, String(r.maxApprovalLimitVnd), r.isActive ? 'Hoạt động' : 'Khóa']))}
-          onExportPdf={() => exportTablePdf('DANH MỤC PHÂN QUYỀN & HẠN MỨC DUYỆT', 'Kiểm soát vai trò phê duyệt nội bộ', ['Email', 'Họ tên', 'Phòng ban', 'Vai trò', 'Hạn mức VNĐ'], roles.map((r) => [r.userEmail, r.displayName, r.orgUnitName, r.roleName, fmtVnd(r.maxApprovalLimitVnd)]))}
           columns={[{ label: 'Email SSO' }, { label: 'Họ và tên' }, { label: 'Phòng ban' }, { label: 'Vai trò RBAC' }, { label: 'Hạn mức tối đa', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
           rows={roles}
           renderRow={(r) => (

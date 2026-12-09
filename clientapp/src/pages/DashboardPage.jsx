@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FileText, Clock, CheckCircle2, AlertTriangle, Ticket, Layers, ArrowRight } from 'lucide-react';
-import { apiFetch, fmtDate, fmtVnd } from '../api';
+import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate, fmtVnd } from '../api';
 import { HorizontalBarChart, StatusDonutChart } from '../components/Charts';
 import { StatusBadge, SlaPill } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 import { VinaWorkflowMap } from '../vinacore-ui/components/VinaWorkflowMap.jsx';
 
 export default function DashboardPage({ notify }) {
@@ -37,6 +38,37 @@ export default function DashboardPage({ notify }) {
 
     return () => { alive = false; };
   }, []);
+
+  useVinaPageExport({
+    title: 'Tổng quan Điều hành Biểu mẫu & Hồ sơ Gần nhất',
+    onExportExcel: () => {
+      const recent = data?.recentSubmissions || [];
+      return exportTableXlsx(
+        'Tổng quan Điều hành Biểu mẫu & Hồ sơ Gần nhất',
+        'TongQuanDieuHanh',
+        ['Mã hồ sơ', 'Mã biểu mẫu', 'Tên biểu mẫu', 'Người nộp', 'Email', 'Bước duyệt', 'Giá trị VNĐ', 'Trạng thái', 'Thời gian nộp'],
+        recent.map((s) => [
+          s.submissionCode, s.formCode, s.formTitle, s.submitterName, s.submitterEmail || '',
+          `${s.currentStepNo || 1}/${s.totalSteps || 1}`, String(s.normalizedAmountVnd || 0), s.status, fmtDate(s.submittedAt)
+        ]),
+        'tong-quan-dieu-hanh-miniform'
+      );
+    },
+    onExportPdf: () => {
+      const recent = data?.recentSubmissions || [];
+      return exportTablePdf(
+        'TỔNG QUAN ĐIỀU HÀNH BIỂU MẪU & PHÊ DUYỆT ĐA CẤP',
+        data ? `Biểu mẫu: ${data.totalForms} (${data.publishedForms} phát hành) · Hồ sơ: ${data.totalSubmissions} · Đã duyệt: ${data.approvedSubmissions} · TAT TB: ${data.avgTatHours}h` : 'Hồ sơ nộp gần nhất',
+        ['Mã hồ sơ', 'Biểu mẫu', 'Người nộp', 'Bước', 'Giá trị', 'Trạng thái', 'Thời gian nộp'],
+        recent.map((s) => [
+          s.submissionCode, `${s.formCode} - ${s.formTitle}`, s.submitterName,
+          `Cấp ${s.currentStepNo || 1}/${s.totalSteps || 1}`, s.normalizedAmountVnd ? fmtVnd(s.normalizedAmountVnd) : '—', s.status, fmtDate(s.submittedAt)
+        ]),
+        true,
+        'tong-quan-dieu-hanh-miniform'
+      );
+    }
+  }, [data]);
 
   if (loading) return <div className="card">Đang tải dữ liệu tổng quan điều hành...</div>;
   if (!data) return <div className="card">Chưa có dữ liệu.</div>;

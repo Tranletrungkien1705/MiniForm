@@ -114,9 +114,13 @@ public sealed class MiniFormPdfWriter : IDisposable
         lock (FontLock)
         {
             if (_fontResolverInitialized) return;
-            if (GlobalFontSettings.FontResolver is null)
+            try
             {
                 GlobalFontSettings.FontResolver = new SystemTrueTypeFontResolver();
+            }
+            catch (InvalidOperationException)
+            {
+                // Font resolver already locked by host/VinaCore.Core
             }
             _fontResolverInitialized = true;
         }

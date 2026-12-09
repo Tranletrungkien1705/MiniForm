@@ -6,7 +6,7 @@ using MiniForm.Models;
 
 namespace MiniForm.Services;
 
-public sealed record TableExportDto(string? Title, string? Subtitle, string? SheetName, List<string>? Columns, List<List<string?>>? Rows, bool? Landscape = null);
+public sealed record TableExportDto(string? Title, string? Subtitle, string? SheetName, List<string>? Columns, List<List<string?>>? Rows, bool? Landscape = null, string? FileName = null);
 
 public interface IFormExportService
 {
@@ -405,7 +405,8 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         }
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
-        return ($"miniform-export-{DateTime.Now:yyyyMMdd-HHmm}.xlsx", ms.ToArray());
+        var fileName = SanitizeFileName(dto.FileName, $"miniform-export-{DateTime.Now:yyyyMMdd-HHmm}", ".xlsx");
+        return (fileName, ms.ToArray());
     }
 
     public (string FileName, byte[] Content) ExportTablePdf(TableExportDto dto)
@@ -426,7 +427,16 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
 
         var weights = cols.Select(c => (float)Math.Max(1.0, Math.Min(3.0, c.Length / 6.0))).ToArray();
         pdf.AddTable(cols, weights, rows);
-        return ($"miniform-report-{DateTime.Now:yyyyMMdd-HHmm}.pdf", pdf.Finish());
+        var fileName = SanitizeFileName(dto.FileName, $"miniform-report-{DateTime.Now:yyyyMMdd-HHmm}", ".pdf");
+        return (fileName, pdf.Finish());
+    }
+
+    private static string SanitizeFileName(string? raw, string fallbackBase, string ext)
+    {
+        var baseName = string.IsNullOrWhiteSpace(raw) ? fallbackBase : Path.GetFileNameWithoutExtension(raw.Trim());
+        var clean = new string(baseName.Select(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' ? ch : '-').ToArray()).Trim('-');
+        if (string.IsNullOrWhiteSpace(clean)) clean = fallbackBase;
+        return $"{clean}{ext}";
     }
 
     private static bool IsActivePendingStatus(string status) =>

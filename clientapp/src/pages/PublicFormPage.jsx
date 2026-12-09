@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft } from 'lucide-react';
-import { apiFetch, fmtDate } from '../api';
+import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
 import DynamicFormRenderer, { validateFormFields } from '../components/DynamicFormRenderer';
 import { StatusBadge } from '../components/StatusBadge';
+import { useVinaPageExport } from '../vinacore-ui';
 
 export default function PublicFormPage({ standalone = false, notify }) {
   const { slug: routeSlug } = useParams();
@@ -49,6 +50,37 @@ export default function PublicFormPage({ standalone = false, notify }) {
     setSlugInput(s);
     loadForm(s);
   }, [routeSlug]);
+
+  useVinaPageExport({
+    title: `Biểu mẫu Công khai: ${form?.title || slugInput}`,
+    onExportExcel: () => {
+      const flds = form?.fields || [];
+      return exportTableXlsx(
+        `Biểu mẫu Công khai: ${form?.title || slugInput}`,
+        'BieuMauCongKhai',
+        ['STT', 'Mã trường', 'Chỉ tiêu kê khai', 'Kiểu', 'Bắt buộc', 'Giá trị đang nhập'],
+        flds.map((f, i) => [
+          String(i + 1), f.name, f.label, f.type, f.required ? 'Bắt buộc' : 'Tùy chọn',
+          values?.[f.name] !== undefined && values?.[f.name] !== null ? String(values[f.name]) : '—'
+        ]),
+        `bieu-mau-cong-khai-${form?.publicSlug || slugInput}`
+      );
+    },
+    onExportPdf: () => {
+      const flds = form?.fields || [];
+      return exportTablePdf(
+        `PHIẾU KÊ KHAI CÔNG KHAI: ${form?.title || slugInput}`,
+        `Mã biểu mẫu: ${form?.code || slugInput} · Người nộp: ${submitterName || 'Chưa nhập'}`,
+        ['STT', 'Chỉ tiêu kê khai', 'Kiểu', 'Giá trị'],
+        flds.map((f, i) => [
+          String(i + 1), f.label, f.type,
+          values?.[f.name] !== undefined && values?.[f.name] !== null ? String(values[f.name]) : '—'
+        ]),
+        false,
+        `bieu-mau-cong-khai-${form?.publicSlug || slugInput}`
+      );
+    }
+  }, [form, slugInput, submitterName, values]);
 
   const handleSubmit = async (saveAsDraft = false) => {
     if (!form) return;

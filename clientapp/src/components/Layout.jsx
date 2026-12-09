@@ -3,9 +3,10 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, BarChart3, FileText, PenTool, ClipboardList, Globe,
   FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
-  ShieldAlert, Webhook, FileSpreadsheet, Printer, PanelLeftClose, PanelLeftOpen, LogOut, LogIn, ShieldCheck
+  ShieldAlert, Webhook, FileSpreadsheet, Printer, PanelLeftClose, PanelLeftOpen, LogOut, LogIn, ShieldCheck, X
 } from 'lucide-react';
-import { downloadFile } from '../api';
+import { useVinaPageExportContext } from '../vinacore-ui';
+import { ModalBackdrop } from './BackdropOverlay';
 
 const NAV_GROUPS = [
   {
@@ -47,13 +48,15 @@ const NAV_GROUPS = [
   }
 ];
 
-export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent, onLogout, onSwitchOrg, notify, children }) {
+export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, onSwitchOrg, notify, children }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
+  const [accountOpen, setAccountOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
+  const { exportConfig } = useVinaPageExportContext();
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -70,40 +73,6 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
 
   const currentOrg = orgs.find((o) => o.current) || orgs[0];
 
-  const handleGlobalExcel = async () => {
-    if (!session?.authenticated) {
-      notify?.(false, 'Vui lòng đăng nhập SSO trước khi xuất báo cáo Excel.');
-      onOpenLogin?.();
-      return;
-    }
-    try {
-      setExporting('xlsx');
-      await downloadFile('/api/v1/export/forms.xlsx', 'miniform-bieu-mau.xlsx');
-      notify?.(true, 'Đã tải xuống tệp Excel (.xlsx) tổng hợp.');
-    } catch (e) {
-      notify?.(false, e.message);
-    } finally {
-      setExporting('');
-    }
-  };
-
-  const handleGlobalPdf = async () => {
-    if (!session?.authenticated) {
-      notify?.(false, 'Vui lòng đăng nhập SSO trước khi in / tải báo cáo PDF.');
-      onOpenLogin?.();
-      return;
-    }
-    try {
-      setExporting('pdf');
-      await downloadFile('/api/v1/export/bi.pdf', 'miniform-bi-sla.pdf');
-      notify?.(true, 'Đã tải xuống báo cáo PDF tiếng Việt.');
-    } catch (e) {
-      notify?.(false, e.message);
-    } finally {
-      setExporting('');
-    }
-  };
-
   const pageTitle = useMemo(() => {
     for (const g of NAV_GROUPS) {
       for (const it of g.items) {
@@ -115,6 +84,31 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
     if (location.pathname.startsWith('/designer')) return 'Thiết kế & Phiên bản Biểu mẫu';
     return 'MiniForm Enterprise';
   }, [location.pathname]);
+
+  const handleScreenExport = async (kind) => {
+    if (!session?.authenticated) {
+      notify?.(false, 'Vui lòng đăng nhập MiniSSO trước khi xuất tệp.');
+      onStartSsoLogin?.();
+      return;
+    }
+    const handler = kind === 'xlsx' ? exportConfig?.onExportExcel : exportConfig?.onExportPdf;
+    if (!handler) {
+      notify?.(false, `Màn hình "${pageTitle}" đang tải dữ liệu để xuất ${kind.toUpperCase()}.`);
+      return;
+    }
+    try {
+      setExporting(kind);
+      await handler();
+      notify?.(true, `Đã xuất ${kind === 'xlsx' ? 'Excel (.xlsx)' : 'PDF (.pdf)'}: ${exportConfig?.title || pageTitle}.`);
+    } catch (e) {
+      if (e?.message !== 'AUTH_REQUIRED') notify?.(false, e?.message || 'Xuất tệp thất bại.');
+    } finally {
+      setExporting('');
+    }
+  };
+
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`;
 
   return (
     <div className="mf-shell">
@@ -131,44 +125,57 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
         </div>
 
         <div className="mf-top-actions">
-          <button
-            type="button"
-            className="mf-top-btn excel"
-            disabled={exporting === 'xlsx'}
-            onClick={handleGlobalExcel}
-            title="Xuất Excel toàn bộ Biểu mẫu & Hồ sơ (.xlsx)"
-          >
-            <FileSpreadsheet size={15} />
-            <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-          </button>
+          {session?.authenticated && (
+            <>
+              <button
+                type="button"
+                className="mf-top-btn excel"
+                disabled={!!exporting || !exportConfig?.onExportExcel}
+                onClick={() => handleScreenExport('xlsx')}
+                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageTitle}`}
+              >
+                <FileSpreadsheet size={15} />
+                <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+              </button>
 
-          <button
-            type="button"
-            className="mf-top-btn pdf"
-            disabled={exporting === 'pdf'}
-            onClick={handleGlobalPdf}
-            title="In / Tải Báo cáo PDF tiếng Việt"
-          >
-            <Printer size={15} />
-            <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
-          </button>
+              <button
+                type="button"
+                className="mf-top-btn pdf"
+                disabled={!!exporting || !exportConfig?.onExportPdf}
+                onClick={() => handleScreenExport('pdf')}
+                title={`In / Tải PDF · ${exportConfig?.title || pageTitle}`}
+              >
+                <Printer size={15} />
+                <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
+              </button>
+            </>
+          )}
 
           <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
             <Globe size={14} /> <span>Link /f/:slug</span>
           </NavLink>
 
-          <button type="button" className="mf-top-btn" onClick={onOpenConsent} title="Quyền riêng tư & Đồng thuận NĐ 13/2023">
-            <ShieldCheck size={14} /> <span>NĐ 13/2023</span>
-          </button>
-
           {session?.authenticated ? (
-            <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất">
-              <LogOut size={14} />
-              <span>{session.name || session.email || 'Tài khoản'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="mf-top-btn"
+                onClick={() => setAccountOpen(true)}
+                title="Thông tin tài khoản & Tổ chức MiniSSO"
+              >
+                <ShieldCheck size={14} />
+                <span>
+                  {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
+                </span>
+              </button>
+              <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất SSO">
+                <LogOut size={14} />
+                <span>Đăng xuất</span>
+              </button>
+            </>
           ) : (
-            <button type="button" className="mf-top-btn" onClick={onOpenLogin}>
-              <LogIn size={14} /> <span>Đăng nhập SSO</span>
+            <button type="button" className="mf-top-btn" onClick={onStartSsoLogin}>
+              <LogIn size={14} /> <span>Đăng nhập MiniSSO</span>
             </button>
           )}
         </div>
@@ -179,14 +186,24 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
         <aside className={`mf-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="mf-sidebar-head">
             <span className="mf-sidebar-title">Điều hướng Hệ thống</span>
-            <button
-              type="button"
-              className="mf-collapse-btn"
-              onClick={() => setCollapsed((v) => !v)}
-              title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            >
-              {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="mf-collapse-btn"
+                onClick={() => setCollapsed((v) => !v)}
+                title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+              >
+                {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
+              </button>
+              <button
+                type="button"
+                className="mf-sidebar-close"
+                aria-label="Đóng menu"
+                onClick={() => setMobileNavOpen(false)}
+              >
+                <X size={15} />
+              </button>
+            </div>
           </div>
 
           <div className="mf-sidebar-search">
@@ -222,9 +239,9 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
           </nav>
 
           <div className="mf-sidebar-foot">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <ShieldCheck size={14} color="var(--ok)" /> React 18 SPA
-            </span>
+            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
+              ← Cổng Ứng dụng
+            </a>
             <span className="mono">v2.0</span>
           </div>
         </aside>
@@ -257,6 +274,45 @@ export default function Layout({ session, orgs = [], onOpenLogin, onOpenConsent,
           <div className="mf-content">{children}</div>
         </main>
       </div>
+
+      {accountOpen && session?.authenticated && (
+        <ModalBackdrop onClose={() => setAccountOpen(false)}>
+          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <strong>Tài khoản &amp; Tổ chức (MiniSSO Tập trung)</strong>
+              <button type="button" className="btn ghost xs" onClick={() => setAccountOpen(false)}>Đóng</button>
+            </div>
+            <div className="modal-body">
+              <div style={{ display: 'grid', gap: 8, marginBottom: 14, fontSize: 13 }}>
+                <div><span className="muted">Tổ chức (Tenant):</span> <strong>{session.tenant || 'VinaCore'}</strong></div>
+                <div><span className="muted">Người dùng:</span> <strong>{session.name || '—'}</strong></div>
+                <div><span className="muted">Email:</span> <span className="mono">{session.email || '—'}</span></div>
+                <div><span className="muted">Vai trò:</span> <span className="mono">{(session.roles || []).join(', ') || 'User'}</span></div>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                <a
+                  href={`${ssoAuthority}/privacy-consent`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn ghost sm"
+                >
+                  Quản trị tài khoản &amp; NĐ 13
+                </a>
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onLogout?.();
+                  }}
+                >
+                  Đăng xuất SSO
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalBackdrop>
+      )}
     </div>
   );
 }

@@ -1,3 +1,19 @@
+let onUnauthorizedHandler = null;
+export function setUnauthorizedHandler(fn) {
+  onUnauthorizedHandler = fn;
+}
+
+export function slugifyFileName(title, fallback = 'miniform-du-lieu') {
+  const slug = String(title || '')
+    .toLowerCase()
+    .replace(/đ/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+  return slug || fallback;
+}
+
 export async function apiFetch(url, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
@@ -8,6 +24,12 @@ export async function apiFetch(url, options = {}) {
     ...options,
     headers
   });
+  if (resp.status === 401 && !url.startsWith('/api/auth/')) {
+    onUnauthorizedHandler?.();
+    const err = new Error('AUTH_REQUIRED');
+    err.status = 401;
+    throw err;
+  }
   const text = await resp.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
@@ -22,6 +44,12 @@ export async function apiFetch(url, options = {}) {
 
 export async function downloadFile(url, fallbackName, options = {}) {
   const resp = await fetch(url, { credentials: 'same-origin', ...options });
+  if (resp.status === 401) {
+    onUnauthorizedHandler?.();
+    const err = new Error('AUTH_REQUIRED');
+    err.status = 401;
+    throw err;
+  }
   if (!resp.ok) {
     let msg = `Không thể tải tệp (${resp.status})`;
     try { const j = await resp.json(); if (j?.error) msg = j.error; } catch {}
@@ -41,19 +69,21 @@ export async function downloadFile(url, fallbackName, options = {}) {
   setTimeout(() => URL.revokeObjectURL(href), 1500);
 }
 
-export async function exportTableXlsx(title, sheetName, columns, rows) {
-  return downloadFile('/api/v1/export/table.xlsx', `${sheetName || 'export'}.xlsx`, {
+export async function exportTableXlsx(title, sheetName, columns, rows, fileName = null) {
+  const safeBase = slugifyFileName(fileName || title || sheetName, 'miniform-du-lieu');
+  return downloadFile('/api/v1/export/table.xlsx', `${safeBase}.xlsx`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, sheetName, columns, rows })
+    body: JSON.stringify({ title, sheetName, columns, rows, fileName: `${safeBase}.xlsx` })
   });
 }
 
-export async function exportTablePdf(title, subtitle, columns, rows, landscape = null) {
-  return downloadFile('/api/v1/export/table.pdf', 'miniform-report.pdf', {
+export async function exportTablePdf(title, subtitle, columns, rows, landscape = null, fileName = null) {
+  const safeBase = slugifyFileName(fileName || title, 'miniform-bao-cao');
+  return downloadFile('/api/v1/export/table.pdf', `${safeBase}.pdf`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title, subtitle, columns, rows, landscape })
+    body: JSON.stringify({ title, subtitle, columns, rows, landscape, fileName: `${safeBase}.pdf` })
   });
 }
 
