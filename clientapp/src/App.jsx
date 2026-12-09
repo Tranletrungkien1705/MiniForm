@@ -41,7 +41,15 @@ function AppShell() {
   const [orgs, setOrgs] = useState([]);
   const [toast, setToast] = useState(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [ssoError, setSsoError] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('sso_error') || '';
+    } catch {
+      return '';
+    }
+  });
   const location = useLocation();
+  const isPublicShareRoute = location.pathname.startsWith('/f/') || location.pathname.startsWith('/public/');
 
   const notify = useCallback((ok, msg) => {
     setToast({ ok, msg });
@@ -73,12 +81,20 @@ function AppShell() {
     const params = new URLSearchParams(window.location.search);
     const ssoErr = params.get('sso_error');
     if (ssoErr) {
-      notify(false, `Đăng nhập tập trung MiniSSO chưa hoàn tất (${ssoErr}). Vui lòng bấm Đăng nhập MiniSSO để thử lại.`);
+      setSsoError(ssoErr);
       params.delete('sso_error');
       const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
       window.history.replaceState({}, '', clean);
     }
-  }, [notify]);
+  }, []);
+
+  useEffect(() => {
+    if (isPublicShareRoute) return;
+    if (session.checked && !session.authenticated && !ssoError) {
+      const returnTo = `${window.location.pathname}${window.location.search}`;
+      window.location.assign(`${session?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(returnTo)}`);
+    }
+  }, [isPublicShareRoute, session.checked, session.authenticated, session.ssoLoginUrl, ssoError]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -109,8 +125,6 @@ function AppShell() {
     window.location.reload();
   };
 
-  const isPublicShareRoute = location.pathname.startsWith('/f/') || location.pathname.startsWith('/public/');
-
   return (
     <>
       {isPublicShareRoute ? (
@@ -118,19 +132,13 @@ function AppShell() {
           <Route path="/f/:slug" element={<PublicFormPage standalone notify={notify} />} />
           <Route path="/public/:slug" element={<PublicFormPage standalone notify={notify} />} />
         </Routes>
-      ) : (
-        <Layout
-          session={session}
-          orgs={orgs}
-          onStartSsoLogin={startSsoLogin}
-          onLogout={handleLogout}
-          onSwitchOrg={handleSwitchOrg}
-          notify={notify}
-        >
-          {!session.checked ? (
-            <div className="card">Đang đồng bộ phiên định danh tập trung MiniSSO...</div>
-          ) : !session.authenticated ? (
-            <div className="card" style={{ maxWidth: 520, margin: '36px auto', textAlign: 'center', padding: 28 }}>
+      ) : !session.checked || (!session.authenticated && !ssoError) ? (
+        <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
+          <div style={{ fontWeight: 600, fontSize: 15 }}>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
+        </div>
+      ) : !session.authenticated ? (
+        <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 16 }}>
+            <div className="card" style={{ maxWidth: 520, width: '100%', margin: 0, textAlign: 'center', padding: 28 }}>
               <div
                 style={{
                   width: 52, height: 52, borderRadius: 14, background: 'var(--brand)', color: '#fff',
@@ -162,7 +170,16 @@ function AppShell() {
                 </a>
               </div>
             </div>
-          ) : (
+        </div>
+      ) : (
+        <Layout
+          session={session}
+          orgs={orgs}
+          onStartSsoLogin={startSsoLogin}
+          onLogout={handleLogout}
+          onSwitchOrg={handleSwitchOrg}
+          notify={notify}
+        >
             <Routes key={refreshTick}>
               <Route path="/" element={<DashboardPage notify={notify} />} />
               <Route path="/inbox" element={<SubmissionsPage inboxMode notify={notify} />} />
@@ -184,7 +201,6 @@ function AppShell() {
               <Route path="/masters/webhooks-roles" element={<WebhooksRolesPage notify={notify} />} />
               <Route path="*" element={<DashboardPage notify={notify} />} />
             </Routes>
-          )}
         </Layout>
       )}
 

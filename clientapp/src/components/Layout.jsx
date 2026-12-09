@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, BarChart3, FileText, PenTool, ClipboardList, Globe,
   FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
-  ShieldAlert, Webhook, FileSpreadsheet, Printer, PanelLeftClose, PanelLeftOpen, LogOut, LogIn, ShieldCheck, X
+  ShieldAlert, Webhook, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, X
 } from 'lucide-react';
 import { useVinaPageExportContext } from '../vinacore-ui';
 import { ModalBackdrop } from './BackdropOverlay';
@@ -48,19 +48,49 @@ const NAV_GROUPS = [
   }
 ];
 
+// Only tabular / report / voucher screens may show page-level export buttons.
+const EXPORT_ROUTE_PREFIXES = [
+  '/forms', '/inbox', '/submissions', '/reports',
+  '/masters/categories', '/masters/templates', '/masters/workflows', '/masters/org-units',
+  '/masters/organizations', '/masters/sla-policies', '/masters/lookups',
+  '/masters/delegations', '/masters/authority-matrix', '/masters/webhooks-roles'
+];
+
+function findGroupForPath(pathname) {
+  for (const g of NAV_GROUPS) {
+    if (g.items.some((it) => (it.exact ? pathname === it.to : pathname.startsWith(it.to) && it.to !== '/'))) {
+      return g.group;
+    }
+  }
+  if (pathname.startsWith('/designer')) return NAV_GROUPS[0].group;
+  return NAV_GROUPS[0].group;
+}
+
 export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, onSwitchOrg, notify, children }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
-  const location = useLocation();
-  const navigate = useNavigate();
+  const [openGroups, setOpenGroups] = useState(() => new Set([findGroupForPath(location.pathname)]));
   const { exportConfig } = useVinaPageExportContext();
 
   useEffect(() => {
     setMobileNavOpen(false);
+    setExporting('');
+    const active = findGroupForPath(location.pathname);
+    setOpenGroups((prev) => (prev.has(active) ? prev : new Set([...prev, active])));
   }, [location.pathname]);
+
+  const toggleGroup = (name) =>
+    setOpenGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
 
   const filteredGroups = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
@@ -107,6 +137,10 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
     }
   };
 
+  const exportAllowed = EXPORT_ROUTE_PREFIXES.some((p) => location.pathname.startsWith(p));
+  const canExportExcel = exportAllowed && !!exportConfig?.onExportExcel;
+  const canExportPdf = exportAllowed && !!exportConfig?.onExportPdf;
+
   const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`;
 
@@ -115,6 +149,15 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
       <header className="mf-topbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <button type="button" className="mf-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
+          <button
+            type="button"
+            className="mf-sidebar-toggle"
+            aria-label={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            onClick={() => setSidebarCollapsed((v) => !v)}
+          >
+            {sidebarCollapsed ? '☰' : '⇄'}
+          </button>
           <div className="mf-brand" onClick={() => navigate('/')}>
             <div className="mf-brand-mark">MF</div>
             <div>
@@ -125,32 +168,6 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         </div>
 
         <div className="mf-top-actions">
-          {session?.authenticated && (
-            <>
-              <button
-                type="button"
-                className="mf-top-btn excel"
-                disabled={!!exporting || !exportConfig?.onExportExcel}
-                onClick={() => handleScreenExport('xlsx')}
-                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageTitle}`}
-              >
-                <FileSpreadsheet size={15} />
-                <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
-              </button>
-
-              <button
-                type="button"
-                className="mf-top-btn pdf"
-                disabled={!!exporting || !exportConfig?.onExportPdf}
-                onClick={() => handleScreenExport('pdf')}
-                title={`In / Tải PDF · ${exportConfig?.title || pageTitle}`}
-              >
-                <Printer size={15} />
-                <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
-              </button>
-            </>
-          )}
-
           <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
             <Globe size={14} /> <span>Link /f/:slug</span>
           </NavLink>
@@ -183,18 +200,10 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
 
       <div className="mf-body">
         {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
-        <aside className={`mf-sidebar ${collapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
+        <aside className={`mf-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
           <div className="mf-sidebar-head">
             <span className="mf-sidebar-title">Điều hướng Hệ thống</span>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                className="mf-collapse-btn"
-                onClick={() => setCollapsed((v) => !v)}
-                title={collapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-              >
-                {collapsed ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />}
-              </button>
               <button
                 type="button"
                 className="mf-sidebar-close"
@@ -215,10 +224,20 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
           </div>
 
           <nav className="mf-nav-scroll">
-            {filteredGroups.map((grp) => (
+            {filteredGroups.map((grp) => {
+              const isOpen = menuQuery.trim() !== '' || openGroups.has(grp.group);
+              return (
               <div key={grp.group}>
-                <div className="mf-nav-group">{grp.group}</div>
-                {grp.items.map((item) => {
+                <button
+                  type="button"
+                  className="mf-nav-group mf-nav-group-btn"
+                  aria-expanded={isOpen}
+                  onClick={() => toggleGroup(grp.group)}
+                >
+                  <span>{grp.group}</span>
+                  <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                </button>
+                {isOpen && grp.items.map((item) => {
                   const Icon = item.icon;
                   return (
                     <NavLink
@@ -235,7 +254,8 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
                   );
                 })}
               </div>
-            ))}
+              );
+            })}
           </nav>
 
           <div className="mf-sidebar-foot">
@@ -253,7 +273,31 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
               <span className="muted">/</span>
               <strong style={{ fontSize: 14 }}>{pageTitle}</strong>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              {canExportExcel && (
+                <button
+                  type="button"
+                  className="btn success sm"
+                  disabled={!!exporting}
+                  onClick={() => handleScreenExport('xlsx')}
+                  title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageTitle}`}
+                >
+                  <FileSpreadsheet size={14} />
+                  <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+                </button>
+              )}
+              {canExportPdf && (
+                <button
+                  type="button"
+                  className="btn danger sm"
+                  disabled={!!exporting}
+                  onClick={() => handleScreenExport('pdf')}
+                  title={`In / Tải PDF · ${exportConfig?.title || pageTitle}`}
+                >
+                  <Printer size={14} />
+                  <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
+                </button>
+              )}
               {orgs.length > 0 && (
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                   <span className="muted">Tổ chức:</span>
