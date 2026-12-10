@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, setUnauthorizedHandler } from './api';
 import Layout from './components/Layout';
-import { VinaPageExportProvider } from './vinacore-ui';
+import { VinaAppRail, VinaPageExportProvider } from './vinacore-ui';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
 import DashboardPage from './pages/DashboardPage';
 import FormsListPage from './pages/FormsListPage';
@@ -172,6 +172,8 @@ function AppShell() {
             </div>
         </div>
       ) : (
+        <div className="mf-app-row">
+        <VinaAppRail activeKey="FORM" />
         <Layout
           session={session}
           orgs={orgs}
@@ -202,6 +204,7 @@ function AppShell() {
               <Route path="*" element={<DashboardPage notify={notify} />} />
             </Routes>
         </Layout>
+        </div>
       )}
 
       {toast && (
