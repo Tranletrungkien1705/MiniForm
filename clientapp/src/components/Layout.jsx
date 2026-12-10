@@ -10,7 +10,7 @@ import { ModalBackdrop } from './BackdropOverlay';
 
 const NAV_GROUPS = [
   {
-    group: 'Tầng 1 · Danh mục & Thiết kế Form (B1–B2)',
+    group: 'Biểu mẫu & Thiết kế',
     items: [
       { to: '/forms', label: 'Danh mục Biểu mẫu', icon: FileText },
       { to: '/designer', label: 'Thiết kế Form kéo-thả', icon: PenTool },
@@ -20,29 +20,29 @@ const NAV_GROUPS = [
     ]
   },
   {
-    group: 'Tầng 2 · Ma trận Thẩm quyền & SLA (B3)',
+    group: 'Quy trình & Phân quyền duyệt',
     items: [
       { to: '/masters/workflows', label: 'Quy trình Phê duyệt', icon: GitBranch },
       { to: '/masters/authority-matrix', label: 'Ma trận Thẩm quyền', icon: ShieldAlert },
-      { to: '/masters/sla-policies', label: 'Chính sách SLA & Leo thang', icon: Clock },
+      { to: '/masters/sla-policies', label: 'Thời hạn xử lý & Nhắc quá hạn', icon: Clock },
       { to: '/masters/org-units', label: 'Phòng ban & Nhóm duyệt', icon: Building2 },
       { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck }
     ]
   },
   {
-    group: 'Tầng 3 · Nộp phiếu, Duyệt & Leo thang (B4–B6)',
+    group: 'Nộp phiếu & Duyệt hồ sơ',
     items: [
       { to: '/public-runner', label: 'Khởi tạo & Nộp Phiếu', icon: Globe },
       { to: '/inbox', label: 'Hộp thư Cần tôi duyệt', icon: Inbox },
-      { to: '/submissions', label: 'Hồ sơ nộp & Leo thang SLA', icon: ClipboardList }
+      { to: '/submissions', label: 'Hồ sơ đã nộp & Quá hạn', icon: ClipboardList }
     ]
   },
   {
-    group: 'Tầng 4 · Điều hành & Báo cáo BI (B7)',
+    group: 'Tổng quan & Báo cáo',
     items: [
-      { to: '/', label: 'Tổng quan Điều hành (Pipeline)', icon: LayoutDashboard, exact: true },
-      { to: '/reports', label: 'Báo cáo TAT, Điểm nghẽn & BI', icon: BarChart3 },
-      { to: '/masters/organizations', label: 'Tổ chức & Multi-Tenant', icon: Landmark },
+      { to: '/', label: 'Tổng quan Điều hành', icon: LayoutDashboard, exact: true },
+      { to: '/reports', label: 'Báo cáo & Điểm nghẽn xử lý', icon: BarChart3 },
+      { to: '/masters/organizations', label: 'Tổ chức & Đơn vị sử dụng', icon: Landmark },
       { to: '/masters/webhooks-roles', label: 'Webhook & Phân quyền', icon: Webhook }
     ]
   }
@@ -56,16 +56,6 @@ const EXPORT_ROUTE_PREFIXES = [
   '/masters/delegations', '/masters/authority-matrix', '/masters/webhooks-roles'
 ];
 
-function findGroupForPath(pathname) {
-  for (const g of NAV_GROUPS) {
-    if (g.items.some((it) => (it.exact ? pathname === it.to : pathname.startsWith(it.to) && it.to !== '/'))) {
-      return g.group;
-    }
-  }
-  if (pathname.startsWith('/designer')) return NAV_GROUPS[0].group;
-  return NAV_GROUPS[0].group;
-}
-
 export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, onSwitchOrg, notify, children }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -74,14 +64,12 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState(() => new Set([findGroupForPath(location.pathname)]));
+  const [openGroups, setOpenGroups] = useState(() => new Set());
   const { exportConfig } = useVinaPageExportContext();
 
   useEffect(() => {
     setMobileNavOpen(false);
     setExporting('');
-    const active = findGroupForPath(location.pathname);
-    setOpenGroups((prev) => (prev.has(active) ? prev : new Set([...prev, active])));
   }, [location.pathname]);
 
   const toggleGroup = (name) =>
@@ -162,14 +150,14 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
             <div className="mf-brand-mark">MF</div>
             <div>
               <div className="mf-brand-name">MiniForm Enterprise</div>
-              <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Kiểm toán SLA</div>
+              <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Theo dõi thời hạn xử lý</div>
             </div>
           </div>
         </div>
 
         <div className="mf-top-actions">
           <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
-            <Globe size={14} /> <span>Link /f/:slug</span>
+            <Globe size={14} /> <span>Mở biểu mẫu công khai</span>
           </NavLink>
 
           {session?.authenticated ? (
