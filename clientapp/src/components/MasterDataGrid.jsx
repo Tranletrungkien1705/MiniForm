@@ -66,7 +66,17 @@ export default function MasterDataGrid({
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody
+            title="Nhấp đúp vào dòng để mở chi tiết / chỉnh sửa"
+            onDoubleClick={(e) => {
+              if (e.target.closest('button, a, input, select, textarea')) return;
+              const tr = e.target.closest('tr');
+              if (!tr) return;
+              const editBtn = Array.from(tr.querySelectorAll('button')).find((b) => /sửa|chi tiết|xem/i.test(b.textContent || b.title || ''))
+                || tr.querySelector('button');
+              editBtn?.click();
+            }}
+          >
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={columns.length} style={{ textAlign: 'center', padding: 28 }} className="muted">

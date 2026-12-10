@@ -158,6 +158,11 @@ public sealed class OrgUnit
     public long? ParentUnitId { get; set; }
     public string? ManagerEmail { get; set; }
     public decimal MonthlyBudgetLimitVnd { get; set; }
+    public string? Address { get; set; }
+    public string? LegalEntityName { get; set; }      // Pháp nhân
+    public string? TaxCode { get; set; }              // Mã số thuế
+    public string? LegalRepresentative { get; set; }  // Người đại diện pháp luật
+    public string? NetworkCode { get; set; }          // Mạng lưới / chi nhánh
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }

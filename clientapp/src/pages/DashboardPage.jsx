@@ -289,10 +289,10 @@ export default function DashboardPage({ notify }) {
                   </td>
                   <td>
                     <div style={{ fontWeight: 600 }}>{s.submitterName}</div>
-                    <div className="muted" style={{ fontSize: 11.5 }}>{s.submitterEmail || '—'}</div>
+                    <div className="muted" style={{ fontSize: 11.5 }}>{s.submitterEmail || 'Chưa có email'}</div>
                   </td>
                   <td className="mono">Cấp {s.currentStepNo || 1}/{s.totalSteps || 1}</td>
-                  <td className="tnum">{s.normalizedAmountVnd ? fmtVnd(s.normalizedAmountVnd) : '—'}</td>
+                  <td className="tnum">{s.normalizedAmountVnd ? fmtVnd(s.normalizedAmountVnd) : 'Không có số tiền'}</td>
                   <td><StatusBadge status={s.status} /></td>
                   <td><SlaPill dueAt={s.dueAt} status={s.status} /></td>
                   <td className="tnum muted">{fmtDate(s.submittedAt)}</td>

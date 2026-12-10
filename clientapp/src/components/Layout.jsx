@@ -5,7 +5,7 @@ import {
   FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
   ShieldAlert, Webhook, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, X
 } from 'lucide-react';
-import { useVinaPageExportContext } from '../vinacore-ui';
+import { useVinaPageExportContext, VinaLanguageSwitcher } from '../vinacore-ui';
 import { ModalBackdrop } from './BackdropOverlay';
 
 const NAV_GROUPS = [
@@ -156,6 +156,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         </div>
 
         <div className="mf-top-actions">
+          <VinaLanguageSwitcher />
           <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
             <Globe size={14} /> <span>Mở biểu mẫu công khai</span>
           </NavLink>
@@ -316,9 +317,9 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
             </div>
             <div className="modal-body">
               <div style={{ display: 'grid', gap: 8, marginBottom: 14, fontSize: 13 }}>
-                <div><span className="muted">Tổ chức (Tenant):</span> <strong>{session.tenant || 'VinaCore'}</strong></div>
-                <div><span className="muted">Người dùng:</span> <strong>{session.name || '—'}</strong></div>
-                <div><span className="muted">Email:</span> <span className="mono">{session.email || '—'}</span></div>
+                <div><span className="muted">Tổ chức:</span> <strong>{session.tenant || 'VinaCore'}</strong></div>
+                <div><span className="muted">Người dùng:</span> <strong>{session.name || session.email || 'Chưa có tên hiển thị'}</strong></div>
+                <div><span className="muted">Email:</span> <span className="mono">{session.email || 'Chưa cập nhật'}</span></div>
                 <div><span className="muted">Vai trò:</span> <span className="mono">{(session.roles || []).join(', ') || 'User'}</span></div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>

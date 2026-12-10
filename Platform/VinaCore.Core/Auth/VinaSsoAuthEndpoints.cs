@@ -12,7 +12,7 @@ namespace VinaCore.Core.Auth;
 public sealed class VinaSsoAuthOptions
 {
     public string Authority { get; set; } =
-        Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso.onrender.com";
+        Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
 
     public string ClientId { get; set; } =
         Environment.GetEnvironmentVariable("SSO_CLIENT_ID") ?? "vinacore-fleet-sso";
@@ -243,7 +243,21 @@ public static class VinaSsoAuthEndpoints
                 if (statusCode >= 500)
                     return Results.Json(new { error = $"Máy chủ MiniSSO đang khởi động (HTTP {statusCode}). Vui lòng thử lại sau vài giây." }, statusCode: 503);
                 if (!resp.IsSuccessStatusCode)
+                {
+                    string? oauthError = null;
+                    try
+                    {
+                        using var errDoc = JsonDocument.Parse(body);
+                        if (errDoc.RootElement.TryGetProperty("error", out var errEl)) oauthError = errEl.GetString();
+                    }
+                    catch { }
+
+                    // Misconfiguration (client id/secret, grant not allowed) must not masquerade as a wrong password.
+                    if (oauthError is "invalid_client" or "unauthorized_client" or "unsupported_grant_type" or "invalid_scope" || statusCode == 403)
+                        return Results.Json(new { error = "Cấu hình đăng nhập MiniSSO chưa đúng (client không hợp lệ). Vui lòng liên hệ quản trị hệ thống." }, statusCode: 503);
+
                     return Results.Json(new { error = "Sai email hoặc mật khẩu." }, statusCode: 401);
+                }
 
                 string? accessToken = null;
                 try

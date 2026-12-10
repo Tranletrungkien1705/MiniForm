@@ -4,22 +4,36 @@ import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../a
 import { ModalBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
-import { useVinaPageExport } from '../vinacore-ui';
+import { useVinaPageExport, useVinaI18n } from '../vinacore-ui';
+
+// Danh mục vai trò: nhãn mặc định tiếng Việt, có thể ghi đè qua từ điển i18n (khóa role.<Mã>)
+const ROLE_OPTIONS = [
+  ['SystemTenantAdmin', 'Quản trị hệ thống'],
+  ['FinanceController', 'Kiểm soát tài chính'],
+  ['DepartmentApprover', 'Người duyệt phòng ban'],
+  ['Auditor', 'Kiểm toán nội bộ'],
+];
+
+function RoleOptions() {
+  const { t } = useVinaI18n();
+  return ROLE_OPTIONS.map(([value, label]) => <option key={value} value={value}>{t(`role.${value}`, label)}</option>);
+}
 
 function CrudModal({ title, onClose, onSave, saving, children }) {
+  const { t } = useVinaI18n();
   return (
     <ModalBackdrop onClose={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <strong>{title}</strong>
-          <button type="button" className="btn ghost xs" onClick={onClose}>Đóng</button>
+          <button type="button" className="btn ghost xs" onClick={onClose}>{t('common.close', 'Đóng')}</button>
         </div>
         <div className="modal-body">
           {children}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-            <button type="button" className="btn ghost sm" onClick={onClose}>Hủy</button>
+            <button type="button" className="btn ghost sm" onClick={onClose}>{t('common.cancel', 'Hủy')}</button>
             <button type="button" className="btn sm" disabled={saving} onClick={onSave}>
-              {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+              {saving ? t('common.saving', 'Đang lưu...') : t('common.save', 'Lưu thay đổi')}
             </button>
           </div>
         </div>
@@ -68,7 +82,7 @@ export function FormCategoriesPage({ notify }) {
   useVinaPageExport({
     title: 'Danh mục Nhóm Biểu mẫu',
     onExportExcel: () => exportTableXlsx('Danh mục Nhóm Biểu mẫu', 'NhomBieuMau', ['Mã', 'Tên nhóm', 'SLA mặc định (h)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, String(r.defaultSlaHours), String(r.retentionDays), String(r.formsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), 'nhom-bieu-mau'),
-    onExportPdf: () => exportTablePdf('DANH MỤC NHÓM BIỂU MẪU', 'Phân loại nghiệp vụ & SLA mặc định', ['Mã', 'Tên nhóm', 'SLA (giờ)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, `${r.defaultSlaHours}h`, `${r.retentionDays}d`, String(r.formsCount), r.isActive ? 'Active' : 'Inactive']), false, 'nhom-bieu-mau')
+    onExportPdf: () => exportTablePdf('DANH MỤC NHÓM BIỂU MẪU', 'Phân loại nghiệp vụ & SLA mặc định', ['Mã', 'Tên nhóm', 'SLA (giờ)', 'Lưu trữ (ngày)', 'Số biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, `${r.defaultSlaHours}h`, `${r.retentionDays}d`, String(r.formsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), false, 'nhom-bieu-mau')
   }, [rows]);
 
   return (
@@ -145,25 +159,27 @@ export function OrgUnitsPage({ notify }) {
 
   useVinaPageExport({
     title: 'Danh mục Phòng ban & Nhóm Duyệt',
-    onExportExcel: () => exportTableXlsx('Danh mục Phòng ban & Nhóm duyệt', 'PhongBan', ['Mã đơn vị', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng VNĐ', 'Trạng thái'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '', r.managerEmail || '', String(r.monthlyBudgetLimitVnd), r.isActive ? 'Hoạt động' : 'Ngưng']), 'phong-ban-nhom-duyet'),
-    onExportPdf: () => exportTablePdf('DANH MỤC PHÒNG BAN & NHÓM DUYỆT', 'Cơ cấu tổ chức & hạn mức ngân sách', ['Mã', 'Tên đơn vị', 'Loại', 'Cost Center', 'Quản lý', 'Hạn mức tháng'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || '—', r.managerEmail || '—', fmtVnd(r.monthlyBudgetLimitVnd)]), true, 'phong-ban-nhom-duyet')
+    onExportExcel: () => exportTableXlsx('Danh mục Phòng ban & Nhóm duyệt', 'PhongBan', ['Mã đơn vị', 'Tên đơn vị', 'Loại', 'Pháp nhân', 'MST', 'Địa chỉ', 'Trung tâm chi phí', 'Quản lý', 'Hạn mức tháng VNĐ', 'Trạng thái'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.legalEntityName || '', r.taxCode || '', r.address || '', r.costCenterCode || '', r.managerEmail || '', String(r.monthlyBudgetLimitVnd), r.isActive ? 'Hoạt động' : 'Ngưng']), 'phong-ban-nhom-duyet'),
+    onExportPdf: () => exportTablePdf('DANH MỤC PHÒNG BAN & NHÓM DUYỆT', 'Cơ cấu tổ chức & hạn mức ngân sách', ['Mã', 'Tên đơn vị', 'Loại', 'Trung tâm chi phí', 'Quản lý', 'Hạn mức tháng'], rows.map((r) => [r.unitCode, r.unitName, r.unitType, r.costCenterCode || 'Chưa gán', r.managerEmail || 'Chưa gán', fmtVnd(r.monthlyBudgetLimitVnd)]), true, 'phong-ban-nhom-duyet')
   }, [rows]);
 
   return (
     <>
       <MasterDataGrid
         title="Danh mục Phòng ban, Đơn vị & Nhóm Duyệt (Departments / Approver Groups)"
-        subtitle="Cơ cấu tổ chức, trung tâm chi phí (Cost Center), người quản lý và hạn mức ngân sách tháng"
+        subtitle="Cơ cấu tổ chức, trung tâm chi phí, người quản lý và hạn mức ngân sách tháng"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
-        onCreate={() => setEditing({ unitCode: '', unitName: '', unitType: 'Department', costCenterCode: '', managerEmail: '', monthlyBudgetLimitVnd: 100000000, isActive: true })}
-        columns={[{ label: 'Mã đơn vị' }, { label: 'Tên phòng ban / Nhóm' }, { label: 'Loại' }, { label: 'Cost Center' }, { label: 'Email Quản lý' }, { label: 'Hạn mức tháng', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
+        onCreate={() => setEditing({ unitCode: '', unitName: '', unitType: 'Department', costCenterCode: '', managerEmail: '', address: '', legalEntityName: '', taxCode: '', legalRepresentative: '', networkCode: '', monthlyBudgetLimitVnd: 100000000, isActive: true })}
+        columns={[{ label: 'Mã đơn vị' }, { label: 'Tên phòng ban / Nhóm' }, { label: 'Loại' }, { label: 'Pháp nhân / MST' }, { label: 'Địa chỉ' }, { label: 'Trung tâm chi phí' }, { label: 'Email Quản lý' }, { label: 'Hạn mức tháng', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
           <tr key={r.id}>
             <td className="mono" style={{ fontWeight: 700 }}>{r.unitCode}</td>
             <td style={{ fontWeight: 600 }}>{r.unitName}</td>
             <td><span className="badge info">{r.unitType}</span></td>
+            <td>{r.legalEntityName || '—'}{r.taxCode ? <span className="muted mono"> · {r.taxCode}</span> : null}</td>
+            <td>{r.address || '—'}</td>
             <td className="mono">{r.costCenterCode || '—'}</td>
             <td className="mono">{r.managerEmail || '—'}</td>
             <td className="tnum" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtVnd(r.monthlyBudgetLimitVnd)}</td>
@@ -190,8 +206,13 @@ export function OrgUnitsPage({ notify }) {
                 <option value="Company">Company</option>
               </select>
             </div>
-            <div className="field-group"><label>Mã Cost Center</label><input value={editing.costCenterCode || ''} onChange={(e) => setEditing({ ...editing, costCenterCode: e.target.value })} /></div>
+            <div className="field-group"><label>Mã trung tâm chi phí</label><input value={editing.costCenterCode || ''} onChange={(e) => setEditing({ ...editing, costCenterCode: e.target.value })} /></div>
             <div className="field-group"><label>Email Quản lý</label><input value={editing.managerEmail || ''} onChange={(e) => setEditing({ ...editing, managerEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Pháp nhân</label><input value={editing.legalEntityName || ''} onChange={(e) => setEditing({ ...editing, legalEntityName: e.target.value })} /></div>
+            <div className="field-group"><label>Mã số thuế</label><input value={editing.taxCode || ''} onChange={(e) => setEditing({ ...editing, taxCode: e.target.value })} /></div>
+            <div className="field-group"><label>Người đại diện pháp luật</label><input value={editing.legalRepresentative || ''} onChange={(e) => setEditing({ ...editing, legalRepresentative: e.target.value })} /></div>
+            <div className="field-group"><label>Mạng lưới / Chi nhánh</label><input value={editing.networkCode || ''} onChange={(e) => setEditing({ ...editing, networkCode: e.target.value })} /></div>
+            <div className="field-group"><label>Địa chỉ</label><input value={editing.address || ''} onChange={(e) => setEditing({ ...editing, address: e.target.value })} /></div>
             <div className="field-group"><label>Hạn mức tháng (VNĐ)</label><input type="number" value={editing.monthlyBudgetLimitVnd} onChange={(e) => setEditing({ ...editing, monthlyBudgetLimitVnd: Number(e.target.value) })} /></div>
           </div>
         </CrudModal>
@@ -232,7 +253,7 @@ export function WorkflowsPage({ notify }) {
   useVinaPageExport({
     title: 'Danh mục Quy trình Phê duyệt Đa cấp',
     onExportExcel: () => exportTableXlsx('Danh mục Quy trình Phê duyệt', 'QuyTrinhDuyet', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu áp dụng', 'Chống tự duyệt', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.allowSelfApproval ? 'Cho phép' : 'Cấm tự duyệt', r.isActive ? 'Hoạt động' : 'Ngưng']), 'quy-trinh-phe-duyet'),
-    onExportPdf: () => exportTablePdf('DANH MỤC QUY TRÌNH PHÊ DUYỆT ĐA CẤP', 'Chuỗi cấp duyệt, SLA & kiểm soát Maker != Checker', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.isActive ? 'Active' : 'Inactive']), false, 'quy-trinh-phe-duyet')
+    onExportPdf: () => exportTablePdf('DANH MỤC QUY TRÌNH PHÊ DUYỆT ĐA CẤP', 'Chuỗi cấp duyệt, SLA & kiểm soát Maker != Checker', ['Mã', 'Tên quy trình', 'Chế độ', 'Số bước', 'Biểu mẫu', 'Trạng thái'], rows.map((r) => [r.code, r.name, r.routingMode, String(r.stepsCount), String(r.appliedFormsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), false, 'quy-trinh-phe-duyet')
   }, [rows]);
 
   return (
@@ -299,7 +320,7 @@ export function WorkflowsPage({ notify }) {
               <strong style={{ fontSize: 12.5 }}>Danh sách Bước duyệt ({(editing.steps || []).length})</strong>
               <button
                 type="button" className="btn ghost xs"
-                onClick={() => setEditing({ ...editing, steps: [...(editing.steps || []), { stepNo: (editing.steps?.length || 0) + 1, stepName: 'Bước duyệt mới', approverType: 'Role', approverTarget: 'admin@minisso.dev', slaHours: 12 }] })}
+                onClick={() => setEditing({ ...editing, steps: [...(editing.steps || []), { stepNo: (editing.steps?.length || 0) + 1, stepName: 'Bước duyệt mới', approverType: 'Role', approverTarget: '', slaHours: 12 }] })}
               >
                 <Plus size={12} /> Thêm bước
               </button>
@@ -361,7 +382,7 @@ export function SlaPoliciesPage({ notify }) {
 
   useVinaPageExport({
     title: 'Danh mục Chính sách SLA & Leo thang Tự động',
-    onExportExcel: () => exportTableXlsx('Danh mục Chính sách SLA', 'ChinhSachSLA', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi (h)', 'Duyệt (h)', 'Cảnh báo %', 'Leo thang tới', 'Trạng thái'], rows.map((r) => [r.policyCode, r.name, r.priority, String(r.targetResponseHours), String(r.targetApprovalHours), `${r.warnAtPercent}%`, r.escalateToRole, r.isActive ? 'Active' : 'Inactive']), 'chinh-sach-sla'),
+    onExportExcel: () => exportTableXlsx('Danh mục Chính sách SLA', 'ChinhSachSLA', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi (h)', 'Duyệt (h)', 'Cảnh báo %', 'Leo thang tới', 'Trạng thái'], rows.map((r) => [r.policyCode, r.name, r.priority, String(r.targetResponseHours), String(r.targetApprovalHours), `${r.warnAtPercent}%`, r.escalateToRole, r.isActive ? 'Hoạt động' : 'Ngưng']), 'chinh-sach-sla'),
     onExportPdf: () => exportTablePdf('DANH MỤC CHÍNH SÁCH SLA & LEO THANG', 'Cam kết thời gian xử lý hồ sơ theo mức độ ưu tiên', ['Mã SLA', 'Tên chính sách', 'Ưu tiên', 'Phản hồi', 'Hạn duyệt', 'Leo thang tới'], rows.map((r) => [r.policyCode, r.name, r.priority, `${r.targetResponseHours}h`, `${r.targetApprovalHours}h`, r.escalateToRole]), false, 'chinh-sach-sla')
   }, [rows]);
 
@@ -441,15 +462,15 @@ export function OrganizationsPage({ notify }) {
   };
 
   useVinaPageExport({
-    title: 'Danh mục Tổ chức & Multi-Tenant',
-    onExportExcel: () => exportTableXlsx('Danh mục Tổ chức', 'ToChuc', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Active' : 'Inactive']), 'to-chuc-tenant'),
-    onExportPdf: () => exportTablePdf('DANH MỤC TỔ CHỨC & TENANT', 'Thông tin gói dịch vụ và sản lượng sử dụng', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Biểu mẫu', 'Hồ sơ'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '—', r.planTier, String(r.activeFormsCount), String(r.submissionsCount)]), false, 'to-chuc-tenant')
+    title: 'Danh mục Tổ chức',
+    onExportExcel: () => exportTableXlsx('Danh mục Tổ chức', 'ToChuc', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || '', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), 'to-chuc-tenant'),
+    onExportPdf: () => exportTablePdf('DANH MỤC TỔ CHỨC', 'Thông tin gói dịch vụ và sản lượng sử dụng', ['Mã', 'Tên tổ chức', 'MST', 'Gói', 'Quota tháng', 'Biểu mẫu', 'Hồ sơ', 'Trạng thái'], rows.map((r) => [r.orgCode, r.name, r.taxCode || 'Chưa cập nhật', r.planTier, String(r.monthlySubQuota), String(r.activeFormsCount), String(r.submissionsCount), r.isActive ? 'Hoạt động' : 'Ngưng']), false, 'to-chuc-tenant')
   }, [rows]);
 
   return (
     <>
       <MasterDataGrid
-        title="Danh mục Tổ chức & Tenant (Organizations)"
+        title="Danh mục Tổ chức"
         subtitle="Quản trị đơn vị sử dụng, mã số thuế, gói dịch vụ, hạn mức hồ sơ tháng và API Key đã che"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
@@ -460,7 +481,7 @@ export function OrganizationsPage({ notify }) {
           <tr key={r.id}>
             <td className="mono" style={{ fontWeight: 700 }}>{r.orgCode} {r.current && <span className="badge ok">Hiện tại</span>}</td>
             <td style={{ fontWeight: 600 }}>{r.name}</td>
-            <td className="mono">{r.taxCode || '—'}</td>
+            <td className="mono">{r.taxCode || <span className="muted">Chưa cập nhật</span>}</td>
             <td><span className="badge info">{r.planTier}</span> <span className="muted tnum">{r.monthlySubQuota.toLocaleString('vi-VN')}/tháng</span></td>
             <td className="mono muted">{r.apiKeyMasked}</td>
             <td className="tnum">{r.activeFormsCount} BM · {r.submissionsCount} HS</td>
@@ -835,7 +856,7 @@ export function WebhooksRolesPage({ notify }) {
           subtitle="Đẩy sự kiện submission.approved, submission.voided sang MiniHR, QinvoiceLite, DropshipOpsVN"
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={hookTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
-          onCreate={() => setEditingHook({ endpointCode: '', targetApp: 'MiniHR', targetUrl: 'https://minihr.onrender.com/api/hooks/forms', subscribedEvents: 'submission.approved,submission.voided', timeoutMs: 5000, isActive: true })}
+          onCreate={() => setEditingHook({ endpointCode: '', targetApp: 'MiniHR', targetUrl: '', subscribedEvents: 'submission.approved,submission.voided', timeoutMs: 5000, isActive: true })}
           columns={[{ label: 'Mã Endpoint' }, { label: 'Ứng dụng đích' }, { label: 'Target URL & Sự kiện' }, { label: 'Tỷ lệ thành công' }, { label: 'Lần gọi cuối' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
           rows={hooks}
           renderRow={(r) => (
@@ -858,7 +879,7 @@ export function WebhooksRolesPage({ notify }) {
       ) : (
         <MasterDataGrid
           title="Phân quyền Thành viên & Hạn mức Duyệt (RBAC)"
-          subtitle="Quản lý vai trò SystemTenantAdmin, DepartmentApprover, FinanceController & hạn mức duyệt VNĐ"
+          subtitle="Quản lý vai trò Quản trị hệ thống, Người duyệt phòng ban, Kiểm soát tài chính & hạn mức duyệt VNĐ"
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={roleTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
           onCreate={() => setEditingRole({ userEmail: '', displayName: '', roleName: 'DepartmentApprover', maxApprovalLimitVnd: 50000000, isActive: true })}
@@ -897,7 +918,7 @@ export function WebhooksRolesPage({ notify }) {
           <div className="form-grid">
             <div className="field-group"><label>Email SSO *</label><input value={editingRole.userEmail} onChange={(e) => setEditingRole({ ...editingRole, userEmail: e.target.value })} /></div>
             <div className="field-group"><label>Họ và tên *</label><input value={editingRole.displayName} onChange={(e) => setEditingRole({ ...editingRole, displayName: e.target.value })} /></div>
-            <div className="field-group"><label>Vai trò</label><select value={editingRole.roleName} onChange={(e) => setEditingRole({ ...editingRole, roleName: e.target.value })}><option value="SystemTenantAdmin">SystemTenantAdmin</option><option value="FinanceController">FinanceController</option><option value="DepartmentApprover">DepartmentApprover</option><option value="Auditor">Auditor</option></select></div>
+            <div className="field-group"><label>Vai trò</label><select value={editingRole.roleName} onChange={(e) => setEditingRole({ ...editingRole, roleName: e.target.value })}><RoleOptions /></select></div>
             <div className="field-group"><label>Hạn mức duyệt tối đa (VNĐ)</label><input type="number" value={editingRole.maxApprovalLimitVnd} onChange={(e) => setEditingRole({ ...editingRole, maxApprovalLimitVnd: e.target.value })} /></div>
           </div>
         </CrudModal>

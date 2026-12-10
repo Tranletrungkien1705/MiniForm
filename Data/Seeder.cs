@@ -8,6 +8,21 @@ namespace MiniForm.Data;
 
 public static class Seeder
 {
+    // Dữ liệu mẫu (demo) chỉ nạp khi KHÔNG chạy Production. Email lấy từ biến môi trường, không viết cứng.
+    private static bool IsProduction =>
+        string.Equals(Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT"), "Production", StringComparison.OrdinalIgnoreCase);
+    private static readonly string SeedAdminEmail =
+        Environment.GetEnvironmentVariable("SEED_ADMIN_EMAIL") ?? "demo.admin@example.invalid";
+    private static readonly string SeedApproverEmail =
+        Environment.GetEnvironmentVariable("SEED_APPROVER_EMAIL") ?? "demo.approver@example.invalid";
+
+    private static WebhookEndpoint WebhookSeed(Guid orgId, string code, string app, string urlEnv, string events) => new()
+    {
+        OrgId = orgId, EndpointCode = code, TargetApp = app, SubscribedEvents = events,
+        TargetUrl = Environment.GetEnvironmentVariable(urlEnv) ?? "",
+        SuccessRatePct = 0m, LastTriggeredAt = null, IsActive = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(urlEnv))
+    };
+
     public static async Task SeedAsync(AppDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
@@ -85,10 +100,10 @@ public static class Seeder
         // 0b. Master Data: OrgUnits (Phòng ban & Nhóm duyệt)
         var unitDefs = new (string Code, string Name, string Type, string CostCenter, string Manager, decimal Budget)[]
         {
-            ("UNIT-HQ", "Trụ sở Chính VinaCore", "Company", "CC-HQ-00", "admin@minisso.dev", 500_000_000m),
+            ("UNIT-HQ", "Trụ sở Chính VinaCore", "Company", "CC-HQ-00", SeedAdminEmail, 500_000_000m),
             ("UNIT-FIN", "Phòng Tài chính & Kế toán", "Department", "CC-FIN-01", "ketoan@vinacore.vn", 250_000_000m),
             ("UNIT-SALES-N", "Khối Kinh doanh Miền Bắc", "Branch", "CC-SAL-HN", "sales@minisso.dev", 180_000_000m),
-            ("UNIT-SALES-S", "Khối Kinh doanh Miền Nam", "Branch", "CC-SAL-HCM", "quan.tm@vinacore.vn", 220_000_000m),
+            ("UNIT-SALES-S", "Khối Kinh doanh Miền Nam", "Branch", "CC-SAL-HCM", SeedApproverEmail, 220_000_000m),
             ("UNIT-WMS-LB", "Trung tâm Kho vận Long Biên", "Warehouse", "CC-WMS-LB", "thao.np@vinacore.vn", 120_000_000m),
             ("UNIT-CSKH", "Trung tâm Chăm sóc Khách hàng", "ApproverGroup", "CC-CSKH-01", "cskh@vinacore.vn", 60_000_000m),
             ("UNIT-HR", "Phòng Nhân sự & Hành chính", "Department", "CC-HR-01", "hr@vinacore.vn", 80_000_000m),
@@ -153,7 +168,7 @@ public static class Seeder
             ("WF-DISCOUNT-2LEVEL", "Phê duyệt Chiết khấu & B2B 2 cấp (ASM -> GĐ Kinh doanh)", "Sequential", new[]
             {
                 (1, "Cấp 1: Quản lý Khu vực thẩm định đơn hàng", "Role", "sales@minisso.dev", 12),
-                (2, "Cấp 2: Ban Giám đốc duyệt vượt khung", "Role", "quan.tm@vinacore.vn", 24)
+                (2, "Cấp 2: Ban Giám đốc duyệt vượt khung", "Role", SeedApproverEmail, 24)
             }),
             ("WF-CSAT-FAST", "Xử lý Khiếu nại & CSAT Khẩn 2 cấp (CSKH -> GĐ Dịch vụ)", "RuleBased", new[]
             {
@@ -281,7 +296,7 @@ public static class Seeder
         if (!await db.ApprovalDelegations.AnyAsync(d => d.OrgId == orgId))
         {
             db.ApprovalDelegations.AddRange(
-                new ApprovalDelegation { OrgId = orgId, DelegationCode = "DEL-2026-01", DelegatorEmail = "quan.tm@vinacore.vn", DelegateeEmail = "admin@minisso.dev", Scope = "All", MaxLimitVnd = 50_000_000m, ValidFrom = DateTime.Now.AddDays(-2), ValidTo = DateTime.Now.AddDays(5), Reason = "Công tác kiểm tra đại lý Miền Trung", Status = "Active" },
+                new ApprovalDelegation { OrgId = orgId, DelegationCode = "DEL-2026-01", DelegatorEmail = SeedApproverEmail, DelegateeEmail = SeedAdminEmail, Scope = "All", MaxLimitVnd = 50_000_000m, ValidFrom = DateTime.Now.AddDays(-2), ValidTo = DateTime.Now.AddDays(5), Reason = "Công tác kiểm tra đại lý Miền Trung", Status = "Active" },
                 new ApprovalDelegation { OrgId = orgId, DelegationCode = "DEL-2026-02", DelegatorEmail = "thao.np@vinacore.vn", DelegateeEmail = "sales@minisso.dev", Scope = "Category", MaxLimitVnd = 20_000_000m, ValidFrom = DateTime.Now.AddDays(3), ValidTo = DateTime.Now.AddDays(10), Reason = "Nghỉ phép định kỳ", Status = "Scheduled" }
             );
             await db.SaveChangesAsync();
@@ -290,10 +305,10 @@ public static class Seeder
         if (!await db.MemberRoles.AnyAsync(m => m.OrgId == orgId))
         {
             db.MemberRoles.AddRange(
-                new TenantMemberRole { OrgId = orgId, UserEmail = "admin@minisso.dev", DisplayName = "Quản trị Hệ thống", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-HQ")?.Id, RoleName = "SystemTenantAdmin", MaxApprovalLimitVnd = 500_000_000m },
+                new TenantMemberRole { OrgId = orgId, UserEmail = SeedAdminEmail, DisplayName = "Quản trị Hệ thống", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-HQ")?.Id, RoleName = "SystemTenantAdmin", MaxApprovalLimitVnd = 500_000_000m },
                 new TenantMemberRole { OrgId = orgId, UserEmail = "ketoan@vinacore.vn", DisplayName = "Nguyễn Thu Trang (Kế toán trưởng)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-FIN")?.Id, RoleName = "FinanceController", MaxApprovalLimitVnd = 100_000_000m },
                 new TenantMemberRole { OrgId = orgId, UserEmail = "sales@minisso.dev", DisplayName = "Trần Hoàng Minh (ASM)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-SALES-N")?.Id, RoleName = "DepartmentApprover", MaxApprovalLimitVnd = 30_000_000m },
-                new TenantMemberRole { OrgId = orgId, UserEmail = "quan.tm@vinacore.vn", DisplayName = "Trần Minh Quân (GĐ Vùng)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-SALES-S")?.Id, RoleName = "ProcessOwner", MaxApprovalLimitVnd = 200_000_000m },
+                new TenantMemberRole { OrgId = orgId, UserEmail = SeedApproverEmail, DisplayName = "Trần Minh Quân (GĐ Vùng)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-SALES-S")?.Id, RoleName = "ProcessOwner", MaxApprovalLimitVnd = 200_000_000m },
                 new TenantMemberRole { OrgId = orgId, UserEmail = "cskh@vinacore.vn", DisplayName = "Lê Minh Châu (Trưởng CSKH)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-CSKH")?.Id, RoleName = "DepartmentApprover", MaxApprovalLimitVnd = 20_000_000m },
                 new TenantMemberRole { OrgId = orgId, UserEmail = "thao.np@vinacore.vn", DisplayName = "Nguyễn Phương Thảo (Quản lý Kho)", OrgUnitId = unitByCode.GetValueOrDefault("UNIT-WMS-LB")?.Id, RoleName = "OperationsAgent", MaxApprovalLimitVnd = 25_000_000m }
             );
@@ -303,9 +318,10 @@ public static class Seeder
         if (!await db.WebhookEndpoints.AnyAsync(w => w.OrgId == orgId))
         {
             db.WebhookEndpoints.AddRange(
-                new WebhookEndpoint { OrgId = orgId, EndpointCode = "WH-QINVOICE", TargetApp = "QinvoiceLite", TargetUrl = "https://qinvoicelite.onrender.com/api/v1/webhooks/miniform", SubscribedEvents = "submission.approved,submission.voided", SuccessRatePct = 99.4m, LastTriggeredAt = DateTime.Now.AddHours(-2) },
-                new WebhookEndpoint { OrgId = orgId, EndpointCode = "WH-MINIHTC", TargetApp = "MiniHTC", TargetUrl = "https://minihtc.onrender.com/api/v1/webhooks/discount", SubscribedEvents = "submission.approved", SuccessRatePct = 98.8m, LastTriggeredAt = DateTime.Now.AddHours(-5) },
-                new WebhookEndpoint { OrgId = orgId, EndpointCode = "WH-DROPSHIP", TargetApp = "DropshipOpsVN", TargetUrl = "https://dropshipopsvn.onrender.com/api/v1/webhooks/import1688", SubscribedEvents = "submission.approved", SuccessRatePct = 100.0m, LastTriggeredAt = DateTime.Now.AddHours(-8) }
+                // URL lấy từ cấu hình (env WEBHOOK_URL_*); SuccessRatePct/LastTriggeredAt chỉ được tính từ log gọi thật.
+                WebhookSeed(orgId, "WH-QINVOICE", "QinvoiceLite", "WEBHOOK_URL_QINVOICE", "submission.approved,submission.voided"),
+                WebhookSeed(orgId, "WH-MINIHTC", "MiniHTC", "WEBHOOK_URL_MINIHTC", "submission.approved"),
+                WebhookSeed(orgId, "WH-DROPSHIP", "DropshipOpsVN", "WEBHOOK_URL_DROPSHIP", "submission.approved")
             );
             await db.SaveChangesAsync();
         }
@@ -424,14 +440,14 @@ public static class Seeder
 
         var formDefs = new DynamicForm[]
         {
-            new() { OrgId = orgId, Code = "FORM-ONBOARD", Title = "Phiếu Tiếp nhận Nhân sự Mới", Description = "Thu thập thông tin đầu vào, cấp phát trang thiết bị và tài khoản nội bộ cho nhân viên mới.", Category = "Nhân sự", CategoryId = CatId("Nhân sự"), OrgUnitId = UnitId("UNIT-HR"), DefaultWorkflowId = WfId("WF-OPS-1LEVEL"), SchemaJson = onboardSchema, Status = "Published", PublicSlug = "tiep-nhan-nhan-su", Version = 2, CreatedBy = "admin@minisso.dev", CreatedAt = DateTime.Now.AddDays(-18), UpdatedAt = DateTime.Now.AddDays(-3), PublishedAt = DateTime.Now.AddDays(-3) },
-            new() { OrgId = orgId, Code = "FORM-EXPENSE", Title = "Đề nghị Thanh toán & Tạm ứng", Description = "Biểu mẫu trình ký tạm ứng công tác phí, chi phí tiếp khách và mua sắm văn phòng.", Category = "Tài chính", CategoryId = CatId("Tài chính"), OrgUnitId = UnitId("UNIT-FIN"), DefaultWorkflowId = WfId("WF-FIN-2LEVEL"), SchemaJson = expenseSchema, Status = "Published", PublicSlug = "de-nghi-tam-ung", Version = 1, CreatedBy = "admin@minisso.dev", CreatedAt = DateTime.Now.AddDays(-15), UpdatedAt = DateTime.Now.AddDays(-6), PublishedAt = DateTime.Now.AddDays(-6) },
+            new() { OrgId = orgId, Code = "FORM-ONBOARD", Title = "Phiếu Tiếp nhận Nhân sự Mới", Description = "Thu thập thông tin đầu vào, cấp phát trang thiết bị và tài khoản nội bộ cho nhân viên mới.", Category = "Nhân sự", CategoryId = CatId("Nhân sự"), OrgUnitId = UnitId("UNIT-HR"), DefaultWorkflowId = WfId("WF-OPS-1LEVEL"), SchemaJson = onboardSchema, Status = "Published", PublicSlug = "tiep-nhan-nhan-su", Version = 2, CreatedBy = SeedAdminEmail, CreatedAt = DateTime.Now.AddDays(-18), UpdatedAt = DateTime.Now.AddDays(-3), PublishedAt = DateTime.Now.AddDays(-3) },
+            new() { OrgId = orgId, Code = "FORM-EXPENSE", Title = "Đề nghị Thanh toán & Tạm ứng", Description = "Biểu mẫu trình ký tạm ứng công tác phí, chi phí tiếp khách và mua sắm văn phòng.", Category = "Tài chính", CategoryId = CatId("Tài chính"), OrgUnitId = UnitId("UNIT-FIN"), DefaultWorkflowId = WfId("WF-FIN-2LEVEL"), SchemaJson = expenseSchema, Status = "Published", PublicSlug = "de-nghi-tam-ung", Version = 1, CreatedBy = SeedAdminEmail, CreatedAt = DateTime.Now.AddDays(-15), UpdatedAt = DateTime.Now.AddDays(-6), PublishedAt = DateTime.Now.AddDays(-6) },
             new() { OrgId = orgId, Code = "FORM-SURVEY", Title = "Khảo sát Chất lượng Dịch vụ Đại lý", Description = "Bản nháp khảo sát định kỳ quý đối với hệ thống đại lý ủy quyền.", Category = "CSKH", CategoryId = CatId("CSKH"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-CSAT-FAST"), SchemaJson = surveySchema, Status = "Draft", PublicSlug = "khao-sat-dai-ly", Version = 1, CreatedBy = "sales@minisso.dev", CreatedAt = DateTime.Now.AddDays(-10), UpdatedAt = DateTime.Now.AddDays(-1) },
             new() { OrgId = orgId, Code = "FORM-TESTDRIVE", Title = "Đăng ký Lái thử Xe Hyundai", Description = "Biểu mẫu công khai tiếp nhận khách hàng đặt lịch lái thử xe tại showroom toàn quốc.", Category = "Bán hàng", CategoryId = CatId("Bán hàng"), OrgUnitId = UnitId("UNIT-SHOW-DD"), DefaultWorkflowId = WfId("WF-OPS-1LEVEL"), SchemaJson = testDriveSchema, Status = "Published", PublicSlug = "dang-ky-lai-thu-xe", Version = 1, CreatedBy = "sales@minisso.dev", CreatedAt = DateTime.Now.AddDays(-14), UpdatedAt = DateTime.Now.AddDays(-12), PublishedAt = DateTime.Now.AddDays(-12) },
-            new() { OrgId = orgId, Code = "FORM-CSAT", Title = "Phiếu Khảo sát CSAT sau Sửa chữa", Description = "Đo lường mức độ hài lòng của khách hàng sau khi nghiệm thu và bàn giao xe xưởng dịch vụ.", Category = "CSKH", CategoryId = CatId("CSKH"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-CSAT-FAST"), SchemaJson = csatSchema, Status = "Published", PublicSlug = "khao-sat-csat-sau-sua-chua", Version = 2, CreatedBy = "admin@minisso.dev", CreatedAt = DateTime.Now.AddDays(-12), UpdatedAt = DateTime.Now.AddDays(-9), PublishedAt = DateTime.Now.AddDays(-9) },
-            new() { OrgId = orgId, Code = "FORM-WARRANTY", Title = "Đề nghị Bảo hành Điện tử", Description = "Tiếp nhận yêu cầu thẩm định bảo hành phụ tùng và cụm chi tiết theo tiêu chuẩn hãng.", Category = "Bảo hành", CategoryId = CatId("Bảo hành"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-CSAT-FAST"), SchemaJson = warrantySchema, Status = "Published", PublicSlug = "de-nghi-bao-hanh-dien-tu", Version = 1, CreatedBy = "admin@minisso.dev", CreatedAt = DateTime.Now.AddDays(-11), UpdatedAt = DateTime.Now.AddDays(-8), PublishedAt = DateTime.Now.AddDays(-8) },
+            new() { OrgId = orgId, Code = "FORM-CSAT", Title = "Phiếu Khảo sát CSAT sau Sửa chữa", Description = "Đo lường mức độ hài lòng của khách hàng sau khi nghiệm thu và bàn giao xe xưởng dịch vụ.", Category = "CSKH", CategoryId = CatId("CSKH"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-CSAT-FAST"), SchemaJson = csatSchema, Status = "Published", PublicSlug = "khao-sat-csat-sau-sua-chua", Version = 2, CreatedBy = SeedAdminEmail, CreatedAt = DateTime.Now.AddDays(-12), UpdatedAt = DateTime.Now.AddDays(-9), PublishedAt = DateTime.Now.AddDays(-9) },
+            new() { OrgId = orgId, Code = "FORM-WARRANTY", Title = "Đề nghị Bảo hành Điện tử", Description = "Tiếp nhận yêu cầu thẩm định bảo hành phụ tùng và cụm chi tiết theo tiêu chuẩn hãng.", Category = "Bảo hành", CategoryId = CatId("Bảo hành"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-CSAT-FAST"), SchemaJson = warrantySchema, Status = "Published", PublicSlug = "de-nghi-bao-hanh-dien-tu", Version = 1, CreatedBy = SeedAdminEmail, CreatedAt = DateTime.Now.AddDays(-11), UpdatedAt = DateTime.Now.AddDays(-8), PublishedAt = DateTime.Now.AddDays(-8) },
             new() { OrgId = orgId, Code = "FORM-QUOTE-B2B", Title = "Yêu cầu Báo giá Doanh nghiệp (B2B)", Description = "Tiếp nhận nhu cầu mua xe lô cho doanh nghiệp vận tải, taxi, cho thuê xe và cơ quan.", Category = "Bán hàng", CategoryId = CatId("Bán hàng"), OrgUnitId = UnitId("UNIT-SALES-N"), DefaultWorkflowId = WfId("WF-DISCOUNT-2LEVEL"), SchemaJson = quoteB2BSchema, Status = "Published", PublicSlug = "yeu-cau-bao-gia-doanh-nghiep", Version = 1, CreatedBy = "sales@minisso.dev", CreatedAt = DateTime.Now.AddDays(-9), UpdatedAt = DateTime.Now.AddDays(-7), PublishedAt = DateTime.Now.AddDays(-7) },
-            new() { OrgId = orgId, Code = "FORM-VIP-CARD", Title = "Đăng ký Thẻ Hội viên Thân thiết", Description = "Đăng ký tích điểm bảo dưỡng, ưu đãi phụ tùng và cứu hộ 24/7 cho chủ xe.", Category = "CSKH", CategoryId = CatId("CSKH"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-OPS-1LEVEL"), SchemaJson = vipCardSchema, Status = "Published", PublicSlug = "dang-ky-the-hoi-vien", Version = 1, CreatedBy = "admin@minisso.dev", CreatedAt = DateTime.Now.AddDays(-6), UpdatedAt = DateTime.Now.AddDays(-4), PublishedAt = DateTime.Now.AddDays(-4) }
+            new() { OrgId = orgId, Code = "FORM-VIP-CARD", Title = "Đăng ký Thẻ Hội viên Thân thiết", Description = "Đăng ký tích điểm bảo dưỡng, ưu đãi phụ tùng và cứu hộ 24/7 cho chủ xe.", Category = "CSKH", CategoryId = CatId("CSKH"), OrgUnitId = UnitId("UNIT-CSKH"), DefaultWorkflowId = WfId("WF-OPS-1LEVEL"), SchemaJson = vipCardSchema, Status = "Published", PublicSlug = "dang-ky-the-hoi-vien", Version = 1, CreatedBy = SeedAdminEmail, CreatedAt = DateTime.Now.AddDays(-6), UpdatedAt = DateTime.Now.AddDays(-4), PublishedAt = DateTime.Now.AddDays(-4) }
         };
         var existingForms = await db.DynamicForms.Where(f => f.OrgId == orgId).ToListAsync();
         var formByCode = existingForms.ToDictionary(f => f.Code, StringComparer.OrdinalIgnoreCase);
@@ -500,7 +516,7 @@ public static class Seeder
             "Pending", null, null, 3);
         AddSub("FORM-ONBOARD", "SUB-2026-0002", "Nguyễn Ngọc Bích", "bich.nn@vinacore.vn",
             new { fullName = "Nguyễn Ngọc Bích", department = "Kinh doanh", startDate = DateTime.Today.AddDays(-2).ToString("yyyy-MM-dd"), laptopRequired = false, note = "Đã có máy cá nhân" },
-            "Approved", "admin@minisso.dev", "Đã bàn giao thẻ nhân viên và email", 96, 72);
+            "Approved", SeedAdminEmail, "Đã bàn giao thẻ nhân viên và email", 96, 72);
         AddSub("FORM-EXPENSE", "SUB-2026-0003", "Lê Minh Tuấn", "tuan.lm@vinacore.vn",
             new { expenseTitle = "Công tác phí triển khai hệ thống Đà Nẵng", amount = 8500000, costCenter = "Kinh doanh Miền Bắc", needDate = DateTime.Today.AddDays(2).ToString("yyyy-MM-dd"), justification = "Vé máy bay + khách sạn 3 đêm" },
             "Level1Review", null, null, 2, null, 8_500_000m, 1, 2);
@@ -521,22 +537,22 @@ public static class Seeder
             "Approved", "sales@minisso.dev", "Đã xác nhận lịch 09:30 sáng thứ Bảy", 70, 64);
         AddSub("FORM-CSAT", "SUB-2026-0009", "Trần Thanh Tùng", "tung.tt@gmail.com",
             new { roCode = "RO-2604-0102", serviceAdvisorScore = 5, repairQualityScore = 5, onTimeDelivery = true, comment = "Rửa xe sạch sẽ, cố vấn giải thích chi phí rất rõ ràng." },
-            "Approved", "admin@minisso.dev", "Đã ghi nhận điểm CSAT 5/5 vào KPI xưởng", 42, 40);
+            "Approved", SeedAdminEmail, "Đã ghi nhận điểm CSAT 5/5 vào KPI xưởng", 42, 40);
         AddSub("FORM-CSAT", "SUB-2026-0010", "Bùi Minh Hằng", "hang.bm@gmail.com",
             new { roCode = "RO-2604-0118", serviceAdvisorScore = 4, repairQualityScore = 5, onTimeDelivery = true, comment = "Phụ tùng thay thế đúng hẹn." },
-            "Approved", "admin@minisso.dev", "Đã chuyển phản hồi cho bộ phận CSKH", 30, 28);
+            "Approved", SeedAdminEmail, "Đã chuyển phản hồi cho bộ phận CSKH", 30, 28);
         AddSub("FORM-CSAT", "SUB-2026-0011", "Phạm Gia Khánh", "khanh.pg@gmail.com",
             new { roCode = "RO-2604-0129", serviceAdvisorScore = 3, repairQualityScore = 4, onTimeDelivery = false, comment = "Chờ giao xe hơi lâu hơn 30 phút so với dự kiến." },
             "Pending", null, null, 4);
         AddSub("FORM-WARRANTY", "SUB-2026-0012", "Nguyễn Văn Sơn", "son.nv@dongdo-auto.vn",
             new { vin = "KMHJB81DBPU102938", odoKm = 28500, issueCategory = "Hệ thống treo & Lái", symptom = "Tiếng kêu lạch cạch thước lái khi đánh lái chậm" },
-            "Approved", "admin@minisso.dev", "Đủ điều kiện bảo hành 5 năm/100.000km, duyệt thay cụm thước lái", 84, 72);
+            "Approved", SeedAdminEmail, "Đủ điều kiện bảo hành 5 năm/100.000km, duyệt thay cụm thước lái", 84, 72);
         AddSub("FORM-WARRANTY", "SUB-2026-0013", "Lê Thị Thu Hà", "ha.ltt@giaiphong-auto.vn",
             new { vin = "KMHS381EDPU204511", odoKm = 46200, issueCategory = "Hệ thống điện & Pin", symptom = "Màn hình trung tâm mất kết nối Apple CarPlay ngắt quãng" },
             "Level2Review", "cskh@vinacore.vn", "Cấp 1 đã kiểm tra log lỗi, chuyển Cấp 2 duyệt thay màn hình", 18, 6, null, 2, 2);
         AddSub("FORM-WARRANTY", "SUB-2026-0014", "Đặng Xuân Trường", "truong.dx@truongchinh-auto.vn",
             new { vin = "KMHCN41CPJU883120", odoKm = 112000, issueCategory = "Động cơ & Hộp số", symptom = "Đề nghị thay bộ ly hợp do mòn tự nhiên" },
-            "Rejected", "admin@minisso.dev", "Xe đã vượt mốc 100.000km và chi tiết hao mòn tự nhiên không thuộc phạm vi bảo hành", 52, 44);
+            "Rejected", SeedAdminEmail, "Xe đã vượt mốc 100.000km và chi tiết hao mòn tự nhiên không thuộc phạm vi bảo hành", 52, 44);
         AddSub("FORM-QUOTE-B2B", "SUB-2026-0015", "Công ty CP Vận tải Sao Việt", "muasam@saoviet-trans.vn",
             new { companyName = "Công ty CP Vận tải Sao Việt", taxCode = "0105678912", carModel = "Hyundai Solati", quantity = 12, deliveryQuarter = "Quý 2/2026" },
             "Approved", "sales@minisso.dev", "Đã gửi báo giá chính sách B2B chiết khấu lô 12 xe", 66, 54);
@@ -548,17 +564,18 @@ public static class Seeder
             "Rejected", "sales@minisso.dev", "Chính sách báo giá lô B2B áp dụng từ tối thiểu 5 xe trở lên", 40, 32);
         AddSub("FORM-VIP-CARD", "SUB-2026-0018", "Trịnh Quang Vinh", "vinh.tq@gmail.com",
             new { plateNo = "30K-686.88", tier = "Platinum VIP", homeDealer = "Hyundai Đông Đô - Hà Nội", receiveSms = true },
-            "Approved", "admin@minisso.dev", "Đã phát hành thẻ điện tử Platinum VIP #VIP-8868", 24, 18);
+            "Approved", SeedAdminEmail, "Đã phát hành thẻ điện tử Platinum VIP #VIP-8868", 24, 18);
         AddSub("FORM-VIP-CARD", "SUB-2026-0019", "Mai Phương Thảo", "thao.mp@gmail.com",
             new { plateNo = "51K-345.67", tier = "Gold Member", homeDealer = "Hyundai Trường Chinh - TP.HCM", receiveSms = true },
             "Pending", null, null, 1);
         AddSub("FORM-VIP-CARD", "SUB-2026-0020", "Ngô Đức Trọng", "trong.nd@gmail.com",
             new { plateNo = "43A-222.19", tier = "Silver Member", homeDealer = "Hyundai Đà Nẵng", receiveSms = false },
-            "Rejected", "admin@minisso.dev", "Biển số xe chưa trùng khớp dữ liệu chủ xe trên hệ thống DMS", 20, 14);
+            "Rejected", SeedAdminEmail, "Biển số xe chưa trùng khớp dữ liệu chủ xe trên hệ thống DMS", 20, 14);
 
         await db.SaveChangesAsync();
 
-        await SeedRichEnterpriseDataAsync(db, catByName, unitByCode, wfByCode);
+        if (!IsProduction)
+            await SeedRichEnterpriseDataAsync(db, catByName, unitByCode, wfByCode);
         await EnsureFormVersionsAndWorkflowTasksAsync(db);
     }
 
@@ -728,7 +745,7 @@ public static class Seeder
             "Level2Review", "sales@minisso.dev", "Cấp 1 đã kiểm tra giá vốn 1688, chuyển Kế toán duyệt hạn mức ngoại tệ", 16, 4, 185000m * 3550m, "CNY", 2, 2);
         AddRichSub("FORM-IMPORT-1688", "SUB-2026-0022", "Lý Thị Thanh Trúc", "truc.ltt@vinacore.vn",
             new { lotCode = "LOT-1688-2026-11C", supplierShop = "Guangzhou CarCare Factory", borderGate = "Cửa khẩu Tân Thanh (Lạng Sơn)", totalCny = 94500, destWarehouse = "Kho Thủ Đức (TP.HCM)", urgent = false },
-            "Approved", "quan.tm@vinacore.vn", "Đã duyệt hạn mức nhập kho tháng 12, chuyển XNK mở tờ khai", 96, 80, 94500m * 3550m, "CNY", 2, 2);
+            "Approved", SeedApproverEmail, "Đã duyệt hạn mức nhập kho tháng 12, chuyển XNK mở tờ khai", 96, 80, 94500m * 3550m, "CNY", 2, 2);
         AddRichSub("FORM-IMPORT-1688", "SUB-2026-0023", "Trần Quốc Việt", "viet.tq@vinacore.vn",
             new { lotCode = "LOT-1688-2026-11D", supplierShop = "Yiwu Lighting Accessories", borderGate = "Cửa khẩu Móng Cái (Quảng Ninh)", totalCny = 260000, destWarehouse = "Kho Long Biên (Hà Nội)", urgent = true },
             "Rejected", "thao.np@vinacore.vn", "Tồn kho mã đèn LED hiện đủ bán 60 ngày, hoãn nhập sang tháng sau", 72, 60, 260000m * 3550m, "CNY", 1, 2);
@@ -768,10 +785,10 @@ public static class Seeder
             "Level2Review", "sales@minisso.dev", "ASM đã xác nhận nhu cầu lô 15 xe, chuyển GĐ Kinh doanh duyệt mức 8.5%", 14, 3, 42_500_000m, "VND", 2, 2);
         AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0034", "Nguyễn Hải Đăng", "dang.nh@minihtc.vn",
             new { dealerCode = "HTC-HCM-03", orderRef = "SO-HTC-2026-419", discountPercent = 6.0, discountAmount = 28800000, justification = "Chiết khấu ký hợp đồng nguyên tắc Quý 4 tại MiniShowroom" },
-            "Approved", "quan.tm@vinacore.vn", "Đồng ý duyệt chiết khấu 6% theo biên bản thỏa thuận B2B", 76, 68, 28_800_000m, "VND", 2, 2);
+            "Approved", SeedApproverEmail, "Đồng ý duyệt chiết khấu 6% theo biên bản thỏa thuận B2B", 76, 68, 28_800_000m, "VND", 2, 2);
         AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0035", "Lê Thị Kim Oanh", "oanh.ltk@minihtc.vn",
             new { dealerCode = "HTC-DN-02", orderRef = "SO-HTC-2026-428", discountPercent = 14.0, discountAmount = 56000000, justification = "Đề xuất giảm sâu vượt trần biên lợi nhuận" },
-            "Rejected", "quan.tm@vinacore.vn", "Vượt trần chiết khấu tối đa 10% của khu vực Miền Trung", 54, 46, 56_000_000m, "VND", 2, 2);
+            "Rejected", SeedApproverEmail, "Vượt trần chiết khấu tối đa 10% của khu vực Miền Trung", 54, 46, 56_000_000m, "VND", 2, 2);
 
         AddRichSub("FORM-B2B-ACCEPT", "SUB-2026-0036", "Công ty CP Logistics Phương Đông", "muasam@phuongdonglog.vn",
             new { contractNo = "HDKT-B2B-2026-18", partnerName = "Công ty CP Logistics Phương Đông", deliveredQty = 40, handoverDate = DateTime.Today.AddDays(-3).ToString("yyyy-MM-dd"), invoiceIssued = true },
@@ -878,7 +895,7 @@ public static class Seeder
                         SubmissionId = s.Id,
                         StepNo = 1,
                         StepName = "Thẩm định & Phê duyệt",
-                        AssignedTo = s.Reviewer ?? "admin@minisso.dev",
+                        AssignedTo = s.Reviewer ?? "",
                         Status = s.Status is "Approved" ? "Approved" : s.Status is "Rejected" ? "Rejected" : s.Status is "ReturnedForRevision" ? "Returned" : s.Status is "Escalated" ? "Escalated" : "Pending",
                         DueAt = s.DueAt ?? s.SubmittedAt.AddHours(24),
                         ActedBy = s.Reviewer,
@@ -967,7 +984,7 @@ public static class Seeder
                 db.AuditLogs.Add(new SubmissionAuditLog
                 {
                     OrgId = org, SubmissionId = s.Id, Action = s.Status, FromStatus = "Pending", ToStatus = s.Status,
-                    ActorEmail = s.Reviewer ?? "admin@minisso.dev", ActorRole = "Approver",
+                    ActorEmail = s.Reviewer ?? "system", ActorRole = "Approver",
                     DetailJson = JsonSerializer.Serialize(new { note = s.ReviewNote ?? "" }),
                     PayloadSha256 = s.PayloadSha256 ?? "", PrevHash = h1, EntryHash = h2, CreatedAt = s.ReviewedAt.Value
                 });
@@ -1066,7 +1083,13 @@ public static class Seeder
             ("FormSubmissions", "VoidedBy", "text NULL", "TEXT NULL"),
             ("FormSubmissions", "VoidReason", "text NULL", "TEXT NULL"),
             ("FormSubmissions", "VoidedAt", "timestamp NULL", "TEXT NULL"),
-            ("FormSubmissions", "ExternalRefNo", "text NULL", "TEXT NULL")
+            ("FormSubmissions", "ExternalRefNo", "text NULL", "TEXT NULL"),
+
+            ("OrgUnits", "Address", "text NULL", "TEXT NULL"),
+            ("OrgUnits", "LegalEntityName", "text NULL", "TEXT NULL"),
+            ("OrgUnits", "TaxCode", "text NULL", "TEXT NULL"),
+            ("OrgUnits", "LegalRepresentative", "text NULL", "TEXT NULL"),
+            ("OrgUnits", "NetworkCode", "text NULL", "TEXT NULL")
         };
 
         static async Task ExecDdlAsync(System.Data.Common.DbConnection dbConn, string sql)

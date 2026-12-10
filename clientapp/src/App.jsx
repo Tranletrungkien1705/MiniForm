@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, setUnauthorizedHandler } from './api';
 import Layout from './components/Layout';
-import { VinaAppRail, VinaPageExportProvider } from './vinacore-ui';
+import { VinaAppRail, VinaPageExportProvider, VinaI18nProvider } from './vinacore-ui';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
 import DashboardPage from './pages/DashboardPage';
 import FormsListPage from './pages/FormsListPage';
@@ -238,9 +238,11 @@ function AppShell() {
 export default function App() {
   return (
     <BrowserRouter>
-      <VinaPageExportProvider>
-        <AppShell />
-      </VinaPageExportProvider>
+      <VinaI18nProvider>
+        <VinaPageExportProvider>
+          <AppShell />
+        </VinaPageExportProvider>
+      </VinaI18nProvider>
     </BrowserRouter>
   );
 }

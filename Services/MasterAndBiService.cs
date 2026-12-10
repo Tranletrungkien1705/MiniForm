@@ -5,7 +5,7 @@ using MiniForm.Models;
 namespace MiniForm.Services;
 
 public record FormCategoryDto(string Code, string Name, string? ColorHex, int DefaultSlaHours = 24, int RetentionDays = 1825, int SortOrder = 0, bool IsActive = true);
-public record OrgUnitDto(string UnitCode, string UnitName, string UnitType, string? CostCenterCode, string? ManagerEmail, decimal MonthlyBudgetLimitVnd, bool IsActive = true);
+public record OrgUnitDto(string UnitCode, string UnitName, string UnitType, string? CostCenterCode, string? ManagerEmail, decimal MonthlyBudgetLimitVnd, bool IsActive = true, string? Address = null, string? LegalEntityName = null, string? TaxCode = null, string? LegalRepresentative = null, string? NetworkCode = null);
 public record WorkflowStepDto(int StepNo, string StepName, string ApproverType, string ApproverTarget, string ApprovalMode = "AnyOne", int SlaHours = 24, bool AllowReturnForFix = true);
 public record WorkflowDefDto(string Code, string Name, string RoutingMode, bool AllowSelfApproval, bool ResumeFromReturnedStep, bool IsActive, List<WorkflowStepDto>? Steps = null);
 public record SlaPolicyDto(string PolicyCode, string Name, string Priority, int TargetResponseHours, int TargetApprovalHours, int WarnAtPercent = 75, int EscalateAtPercent = 100, string EscalateToRole = "SystemTenantAdmin", string AutoActionOnBreach = "Escalate", bool IsActive = true);
@@ -146,6 +146,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         var items = units.Select(u => new
         {
             u.Id, u.UnitCode, u.UnitName, u.UnitType, u.CostCenterCode, u.ManagerEmail, u.MonthlyBudgetLimitVnd, u.IsActive, u.CreatedAt,
+            u.Address, u.LegalEntityName, u.TaxCode, u.LegalRepresentative, u.NetworkCode,
             memberCount = memberCounts.GetValueOrDefault(u.Id, 0)
         }).ToList();
         return new { totalCount, page, pageSize, items };
@@ -170,6 +171,11 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         entity.CostCenterCode = dto.CostCenterCode?.Trim();
         entity.ManagerEmail = dto.ManagerEmail?.Trim();
         entity.MonthlyBudgetLimitVnd = Math.Max(0, dto.MonthlyBudgetLimitVnd);
+        entity.Address = dto.Address?.Trim();
+        entity.LegalEntityName = dto.LegalEntityName?.Trim();
+        entity.TaxCode = dto.TaxCode?.Trim();
+        entity.LegalRepresentative = dto.LegalRepresentative?.Trim();
+        entity.NetworkCode = dto.NetworkCode?.Trim();
         entity.IsActive = dto.IsActive;
         await db.SaveChangesAsync();
         return entity;
