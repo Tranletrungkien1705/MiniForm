@@ -1,6 +1,31 @@
 import React, { useRef, useState } from 'react';
-import { ImagePlus, Loader2, Trash2 } from 'lucide-react';
 import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
+
+const ImagePlusIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7" />
+    <line x1="16" x2="22" y1="5" y2="5" />
+    <line x1="19" x2="19" y1="2" y2="8" />
+    <circle cx="9" cy="9" r="2" />
+    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+  </svg>
+);
+
+const LoaderIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className="spin" aria-hidden="true">
+    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+  </svg>
+);
+
+const TrashIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M3 6h18" />
+    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+    <line x1="10" x2="10" y1="11" y2="17" />
+    <line x1="14" x2="14" y1="11" y2="17" />
+  </svg>
+);
 
 /**
  * Nén ảnh client-side về WebP/JPEG gọn nhẹ (<= maxWidth px) để lưu bền vững trong DB SQLite/PostgreSQL.
@@ -250,7 +275,7 @@ export function VinaImageUploader({
             disabled={disabled || busy}
             onClick={() => inputRef.current?.click()}
           >
-            {busy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <ImagePlus size={14} aria-hidden="true" />}{' '}
+            {busy ? <LoaderIcon /> : <ImagePlusIcon />}{' '}
             {busy ? t('img.processing', 'Đang xử lý...') : (value ? t('img.change', 'Đổi ảnh') : t('img.upload', 'Tải ảnh lên'))}
           </button>
           {value && removable && !disabled && (
@@ -261,7 +286,7 @@ export function VinaImageUploader({
               disabled={busy}
               onClick={handleDelete}
             >
-              <Trash2 size={14} aria-hidden="true" /> {t('img.remove', 'Xóa ảnh')}
+              <TrashIcon /> {t('img.remove', 'Xóa ảnh')}
             </button>
           )}
           <div className="vc-img-uploader-hint">{placeholder}</div>
