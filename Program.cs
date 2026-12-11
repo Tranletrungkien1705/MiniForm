@@ -38,7 +38,7 @@ builder.Services.AddSingleton<StartupSeedState>();
 builder.Services.AddHostedService<SlaEscalationWorker>();
 
 var ssoAuthority = Environment.GetEnvironmentVariable("SSO_AUTHORITY") ?? "https://minisso-pw2f.onrender.com";
-var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? "service-secret-demo";
+var ssoClientSecret = Environment.GetEnvironmentVariable("SSO_CLIENT_SECRET") ?? string.Empty;
 builder.Services.AddHttpClient();
 builder.Services.AddRateLimiter(opts =>
 {
