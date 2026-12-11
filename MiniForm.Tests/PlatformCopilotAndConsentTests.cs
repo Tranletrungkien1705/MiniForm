@@ -145,12 +145,12 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<FormPlatformW
         using var opsClient = _factory.CreateRoleClient("Hành chính");
         using var approverClient = _factory.CreateRoleClient("Quản lý duyệt");
 
-        // 1. Unauthenticated Guest is strictly blocked from FormCopilot tools
+        // 1. Unauthenticated Guest is strictly blocked from FormCopilot tools (401 Unauthorized)
         var guestMeta = await guestClient.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");
         Assert.Equal(0, guestMeta.GetProperty("allowedTools").GetArrayLength());
 
         var guestDenied = await guestClient.PostAsJsonAsync("/api/v1/copilot/chat", new { message = "Danh sách hồ sơ đang chờ tôi duyệt" });
-        Assert.Equal(HttpStatusCode.Forbidden, guestDenied.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, guestDenied.StatusCode);
 
         // 2. Hành chính can list pending approvals & search form templates, blocked from SLA bottleneck & approve
         var opsMeta = await opsClient.GetFromJsonAsync<JsonElement>("/api/v1/copilot/meta");

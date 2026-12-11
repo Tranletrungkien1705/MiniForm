@@ -780,13 +780,13 @@ public static class Seeder
             new { orderCode = "DH-2604-0501", requestType = "Hoàn tiền do lỗi vận chuyển", reason = "Tem bảo hành bị rách do tự ý tháo mở", pickupHub = "Gửi qua bưu cục 3PL" },
             "Rejected", "care@vinacore.vn", "Sản phẩm có dấu hiệu tự ý tháo mở làm rách tem niêm phong", 28, 20);
 
-        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0033", "Phạm Thu Hà", "ha.pt@minihtc.vn",
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0033", "Phạm Thu Hà", "ha.pt@vinacore.vn",
             new { dealerCode = "HTC-HN-01", orderRef = "SO-HTC-2026-441", discountPercent = 8.5, discountAmount = 42500000, justification = "Đơn hàng lô 15 xe cho doanh nghiệp vận tải hành khách" },
             "Level2Review", "sales@minisso.dev", "ASM đã xác nhận nhu cầu lô 15 xe, chuyển GĐ Kinh doanh duyệt mức 8.5%", 14, 3, 42_500_000m, "VND", 2, 2);
-        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0034", "Nguyễn Hải Đăng", "dang.nh@minihtc.vn",
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0034", "Nguyễn Hải Đăng", "dang.nh@vinacore.vn",
             new { dealerCode = "HTC-HCM-03", orderRef = "SO-HTC-2026-419", discountPercent = 6.0, discountAmount = 28800000, justification = "Chiết khấu ký hợp đồng nguyên tắc Quý 4 tại MiniShowroom" },
             "Approved", SeedApproverEmail, "Đồng ý duyệt chiết khấu 6% theo biên bản thỏa thuận B2B", 76, 68, 28_800_000m, "VND", 2, 2);
-        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0035", "Lê Thị Kim Oanh", "oanh.ltk@minihtc.vn",
+        AddRichSub("FORM-DISCOUNT-HTC", "SUB-2026-0035", "Lê Thị Kim Oanh", "oanh.ltk@vinacore.vn",
             new { dealerCode = "HTC-DN-02", orderRef = "SO-HTC-2026-428", discountPercent = 14.0, discountAmount = 56000000, justification = "Đề xuất giảm sâu vượt trần biên lợi nhuận" },
             "Rejected", SeedApproverEmail, "Vượt trần chiết khấu tối đa 10% của khu vực Miền Trung", 54, 46, 56_000_000m, "VND", 2, 2);
 
