@@ -129,7 +129,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   const canExportExcel = exportAllowed && !!exportConfig?.onExportExcel;
   const canExportPdf = exportAllowed && !!exportConfig?.onExportPdf;
 
-  const ssoAuthority = session?.ssoAuthority || 'https://minisso.onrender.com';
+  const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
   const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`;
 
   return (

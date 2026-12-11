@@ -30,10 +30,10 @@ const DEFAULT_SESSION = {
   email: null,
   tenant: null,
   roles: [],
-  ssoAuthority: 'https://minisso.onrender.com',
+  ssoAuthority: 'https://minisso-pw2f.onrender.com',
   ssoLoginUrl: '/api/auth/sso/login',
-  ssoRegisterUrl: 'https://minisso.onrender.com/register',
-  ssoPortalUrl: 'https://minisso.onrender.com/portal'
+  ssoRegisterUrl: 'https://minisso-pw2f.onrender.com/register',
+  ssoPortalUrl: 'https://minisso-pw2f.onrender.com/portal'
 };
 
 function AppShell() {
@@ -158,14 +158,14 @@ function AppShell() {
                   Đăng nhập tập trung qua MiniSSO
                 </button>
                 <a
-                  href={session.ssoRegisterUrl || 'https://minisso.onrender.com/register'}
+                  href={session.ssoRegisterUrl || 'https://minisso-pw2f.onrender.com/register'}
                   className="btn ghost"
                 >
                   Đăng ký tài khoản mới (Lần đầu)
                 </a>
               </div>
               <div style={{ marginTop: 14, fontSize: 12.5 }}>
-                <a href={session.ssoPortalUrl || 'https://minisso.onrender.com/portal'} className="muted" style={{ textDecoration: 'underline' }}>
+                <a href={session.ssoPortalUrl || 'https://minisso-pw2f.onrender.com/portal'} className="muted" style={{ textDecoration: 'underline' }}>
                   ← Quay lại Cổng 39 Ứng dụng VinaCore
                 </a>
               </div>
