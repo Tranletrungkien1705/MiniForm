@@ -1,8 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { LayoutGrid, Bell, ArrowUpRight, Search } from 'lucide-react';
 import { useVinaI18n } from '../i18n/VinaI18nProvider.jsx';
 
-const ICON_PROPS = { size: 19, strokeWidth: 1.85, 'aria-hidden': true };
+const LayoutGridIcon = () => (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect width="7" height="7" x="3" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="14" rx="1" />
+    <rect width="7" height="7" x="3" y="14" rx="1" />
+  </svg>
+);
+
+const BellIcon = () => (
+  <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+    <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+  </svg>
+);
+
+const ArrowUpRightIcon = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7 7h10v10" />
+    <path d="M7 17 17 7" />
+  </svg>
+);
+
+const SearchIcon = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="8" />
+    <path d="m21 21-4.3-4.3" />
+  </svg>
+);
 
 function resolveSsoOrigin() {
   if (typeof window === 'undefined') return '';
@@ -54,7 +81,7 @@ export function VinaAppSwitcherButton() {
         title={t('portal.title', 'Cổng Ứng dụng VinaCore')}
         className={`vc-tb-btn vc-tb-apps${open ? ' is-open' : ''}`}
       >
-        <LayoutGrid {...ICON_PROPS} />
+        <LayoutGridIcon />
         <span className="vc-tb-btn-label">{t('common.apps', 'Ứng dụng')}</span>
       </button>
 
@@ -67,11 +94,11 @@ export function VinaAppSwitcherButton() {
           <div className="vc-pop-head">
             <strong>{t('topbar.ecosystem', 'Hệ sinh thái VinaCore')} ({apps.length})</strong>
             <a className="vc-pop-link" href={`${resolveSsoOrigin()}/portal`} onClick={() => setOpen(false)}>
-              {t('topbar.view_all', 'Xem tất cả')} <ArrowUpRight size={14} strokeWidth={1.85} aria-hidden="true" />
+              {t('topbar.view_all', 'Xem tất cả')} <ArrowUpRightIcon />
             </a>
           </div>
           <div className="vc-pop-search">
-            <Search size={16} strokeWidth={1.85} aria-hidden="true" />
+            <SearchIcon />
             <input
               type="text"
               value={q}
@@ -160,7 +187,7 @@ export function VinaNotifBell() {
         aria-expanded={open}
         className={`vc-tb-btn vc-tb-icon${open ? ' is-open' : ''}`}
       >
-        <Bell {...ICON_PROPS} />
+        <BellIcon />
         {unread > 0 && (
           <span className="vc-tb-badge">{unread > 9 ? '9+' : unread}</span>
         )}

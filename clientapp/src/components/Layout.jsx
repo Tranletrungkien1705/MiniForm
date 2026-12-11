@@ -3,9 +3,15 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Inbox, BarChart3, FileText, PenTool, ClipboardList, Globe,
   FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
-  ShieldAlert, Webhook, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, X
+  ShieldAlert, Webhook, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, X,
+  Menu, PanelLeftClose, PanelLeftOpen, ChevronDown, ChevronRight
 } from 'lucide-react';
-import { useVinaPageExportContext, VinaLanguageSwitcher } from '../vinacore-ui';
+import {
+  useVinaPageExportContext,
+  VinaAppSwitcherButton,
+  VinaNotifBell,
+  VinaLanguageSwitcher
+} from '../vinacore-ui';
 import { ModalBackdrop } from './BackdropOverlay';
 
 const NAV_GROUPS = [
@@ -64,7 +70,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState(() => new Set());
+  const [openGroups, setOpenGroups] = useState({});
   const { exportConfig } = useVinaPageExportContext();
 
   useEffect(() => {
@@ -73,12 +79,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   }, [location.pathname]);
 
   const toggleGroup = (name) =>
-    setOpenGroups((prev) => {
-      const next = new Set(prev);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
+    setOpenGroups((prev) => ({ ...prev, [name]: !prev[name] }));
 
   const filteredGroups = useMemo(() => {
     const q = menuQuery.trim().toLowerCase();
@@ -135,20 +136,31 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   return (
     <div className="mf-shell">
       <header className="mf-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button type="button" className="mf-menu-btn" aria-label="Mở menu" onClick={() => setMobileNavOpen((v) => !v)}>☰</button>
+        <div className="mf-topbar-left">
+          <button
+            type="button"
+            className="mf-menu-btn"
+            aria-label="Mở menu"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((v) => !v)}
+          >
+            <Menu size={18} strokeWidth={1.85} aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="mf-sidebar-toggle"
-            aria-label={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
-            title={sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'}
+            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
+            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
             onClick={() => setSidebarCollapsed((v) => !v)}
           >
-            {sidebarCollapsed ? '☰' : '⇄'}
+            {sidebarCollapsed
+              ? <PanelLeftOpen size={18} strokeWidth={1.85} aria-hidden="true" />
+              : <PanelLeftClose size={18} strokeWidth={1.85} aria-hidden="true" />}
           </button>
+          <VinaAppSwitcherButton />
           <div className="mf-brand" onClick={() => navigate('/')}>
             <div className="mf-brand-mark">MF</div>
-            <div>
+            <div className="mf-brand-text">
               <div className="mf-brand-name">MiniForm Enterprise</div>
               <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Theo dõi thời hạn xử lý</div>
             </div>
@@ -156,32 +168,35 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         </div>
 
         <div className="mf-top-actions">
-          <VinaLanguageSwitcher />
-          <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn" title="Mở thử biểu mẫu công khai">
-            <Globe size={14} /> <span>Mở biểu mẫu công khai</span>
+          <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn mf-top-btn-public" title="Mở thử biểu mẫu công khai">
+            <Globe size={15} strokeWidth={1.85} aria-hidden="true" />
+            <span className="mf-btn-text">Biểu mẫu công khai</span>
           </NavLink>
+          <VinaNotifBell />
+          <VinaLanguageSwitcher />
 
           {session?.authenticated ? (
             <>
               <button
                 type="button"
-                className="mf-top-btn"
+                className="mf-top-btn mf-top-user"
                 onClick={() => setAccountOpen(true)}
                 title="Thông tin tài khoản & Tổ chức MiniSSO"
               >
-                <ShieldCheck size={14} />
-                <span>
+                <ShieldCheck size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span className="mf-top-user-label">
                   {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
                 </span>
               </button>
               <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất SSO">
-                <LogOut size={14} />
-                <span>Đăng xuất</span>
+                <LogOut size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span className="mf-btn-text">Đăng xuất</span>
               </button>
             </>
           ) : (
             <button type="button" className="mf-top-btn" onClick={onStartSsoLogin}>
-              <LogIn size={14} /> <span>Đăng nhập MiniSSO</span>
+              <LogIn size={15} strokeWidth={1.85} aria-hidden="true" />
+              <span className="mf-btn-text">Đăng nhập MiniSSO</span>
             </button>
           )}
         </div>
@@ -214,9 +229,9 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
 
           <nav className="mf-nav-scroll">
             {filteredGroups.map((grp) => {
-              const isOpen = menuQuery.trim() !== '' || openGroups.has(grp.group);
+              const isOpen = Boolean(menuQuery.trim()) || Boolean(openGroups[grp.group]);
               return (
-              <div key={grp.group}>
+              <div key={grp.group} className="mf-nav-section">
                 <button
                   type="button"
                   className="mf-nav-group mf-nav-group-btn"
@@ -224,7 +239,11 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
                   onClick={() => toggleGroup(grp.group)}
                 >
                   <span>{grp.group}</span>
-                  <span aria-hidden="true">{isOpen ? '▾' : '▸'}</span>
+                  <span className="mf-nav-group-chev" aria-hidden="true">
+                    {isOpen
+                      ? <ChevronDown size={16} strokeWidth={1.85} />
+                      : <ChevronRight size={16} strokeWidth={1.85} />}
+                  </span>
                 </button>
                 {isOpen && grp.items.map((item) => {
                   const Icon = item.icon;
@@ -237,7 +256,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
                       className={({ isActive }) => `mf-nav-link ${isActive ? 'active' : ''}`}
                       title={item.label}
                     >
-                      <Icon size={16} style={{ flexShrink: 0 }} />
+                      <Icon size={16} strokeWidth={1.85} style={{ flexShrink: 0 }} />
                       <span className="mf-nav-label">{item.label}</span>
                     </NavLink>
                   );

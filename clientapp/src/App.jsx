@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, setUnauthorizedHandler } from './api';
 import Layout from './components/Layout';
-import { VinaAppRail, VinaPageExportProvider, VinaI18nProvider } from './vinacore-ui';
+import { VinaPageExportProvider, VinaI18nProvider, VinaRowDetailHost } from './vinacore-ui';
 import { VinaCopilotDrawer } from './vinacore-ui/components/VinaCopilotDrawer.jsx';
 import DashboardPage from './pages/DashboardPage';
 import FormsListPage from './pages/FormsListPage';
@@ -127,6 +127,7 @@ function AppShell() {
 
   return (
     <>
+      <VinaRowDetailHost />
       {isPublicShareRoute ? (
         <Routes>
           <Route path="/f/:slug" element={<PublicFormPage standalone notify={notify} />} />
@@ -172,8 +173,6 @@ function AppShell() {
             </div>
         </div>
       ) : (
-        <div className="mf-app-row">
-        <VinaAppRail activeKey="FORM" />
         <Layout
           session={session}
           orgs={orgs}
@@ -204,7 +203,6 @@ function AppShell() {
               <Route path="*" element={<DashboardPage notify={notify} />} />
             </Routes>
         </Layout>
-        </div>
       )}
 
       {toast && (
