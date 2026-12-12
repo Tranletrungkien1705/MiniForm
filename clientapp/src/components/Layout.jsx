@@ -1,55 +1,56 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard, Inbox, BarChart3, FileText, PenTool, ClipboardList, Globe,
-  FolderKanban, Ticket, GitBranch, Building2, Landmark, Clock, BookOpen, UserCheck,
-  ShieldAlert, Webhook, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, X,
-  Menu, PanelLeftClose, PanelLeftOpen, ChevronDown, ChevronRight
+  Globe, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck
 } from 'lucide-react';
 import {
   useVinaPageExportContext,
-  VinaAppSwitcherButton,
   VinaNotifBell,
-  VinaLanguageSwitcher
+  VinaLanguageSwitcher,
+  VinaSkyTopbar
 } from '../vinacore-ui';
 import { ModalBackdrop } from './BackdropOverlay';
 
 const NAV_GROUPS = [
   {
-    group: 'Biểu mẫu & Thiết kế',
+    id: 'overview',
+    label: 'Tổng quan & Báo cáo',
     items: [
-      { to: '/forms', label: 'Danh mục Biểu mẫu', icon: FileText },
-      { to: '/designer', label: 'Thiết kế Form kéo-thả', icon: PenTool },
-      { to: '/masters/categories', label: 'Nhóm Biểu mẫu', icon: FolderKanban },
-      { to: '/masters/lookups', label: 'Từ điển Dữ liệu Lookup', icon: BookOpen },
-      { to: '/masters/templates', label: 'Dải số Phôi & Ấn chỉ', icon: Ticket }
+      { id: 'home', to: '/', label: 'Tổng quan Điều hành', end: true },
+      { id: 'reports', to: '/reports', label: 'Báo cáo & Điểm nghẽn xử lý' },
+      { id: 'organizations', to: '/masters/organizations', label: 'Tổ chức & Đơn vị sử dụng' },
+      { id: 'webhooks-roles', to: '/masters/webhooks-roles', label: 'Webhook & Phân quyền' }
     ]
   },
   {
-    group: 'Quy trình & Phân quyền duyệt',
+    id: 'design',
+    label: 'Biểu mẫu & Thiết kế',
     items: [
-      { to: '/masters/workflows', label: 'Quy trình Phê duyệt', icon: GitBranch },
-      { to: '/masters/authority-matrix', label: 'Ma trận Thẩm quyền', icon: ShieldAlert },
-      { to: '/masters/sla-policies', label: 'Thời hạn xử lý & Nhắc quá hạn', icon: Clock },
-      { to: '/masters/org-units', label: 'Phòng ban & Nhóm duyệt', icon: Building2 },
-      { to: '/masters/delegations', label: 'Ủy quyền Phê duyệt', icon: UserCheck }
+      { id: 'forms', to: '/forms', label: 'Danh mục Biểu mẫu' },
+      { id: 'designer', to: '/designer', label: 'Thiết kế Form kéo-thả' },
+      { id: 'categories', to: '/masters/categories', label: 'Nhóm Biểu mẫu' },
+      { id: 'lookups', to: '/masters/lookups', label: 'Từ điển Dữ liệu Lookup' },
+      { id: 'templates', to: '/masters/templates', label: 'Dải số Phôi & Ấn chỉ' }
     ]
   },
   {
-    group: 'Nộp phiếu & Duyệt hồ sơ',
+    id: 'workflows',
+    label: 'Quy trình & Phân quyền duyệt',
     items: [
-      { to: '/public-runner', label: 'Khởi tạo & Nộp Phiếu', icon: Globe },
-      { to: '/inbox', label: 'Hộp thư Cần tôi duyệt', icon: Inbox },
-      { to: '/submissions', label: 'Hồ sơ đã nộp & Quá hạn', icon: ClipboardList }
+      { id: 'workflows', to: '/masters/workflows', label: 'Quy trình Phê duyệt' },
+      { id: 'authority-matrix', to: '/masters/authority-matrix', label: 'Ma trận Thẩm quyền' },
+      { id: 'sla-policies', to: '/masters/sla-policies', label: 'Thời hạn xử lý & Nhắc quá hạn' },
+      { id: 'org-units', to: '/masters/org-units', label: 'Phòng ban & Nhóm duyệt' },
+      { id: 'delegations', to: '/masters/delegations', label: 'Ủy quyền Phê duyệt' }
     ]
   },
   {
-    group: 'Tổng quan & Báo cáo',
+    id: 'submissions',
+    label: 'Nộp phiếu & Duyệt hồ sơ',
     items: [
-      { to: '/', label: 'Tổng quan Điều hành', icon: LayoutDashboard, exact: true },
-      { to: '/reports', label: 'Báo cáo & Điểm nghẽn xử lý', icon: BarChart3 },
-      { to: '/masters/organizations', label: 'Tổ chức & Đơn vị sử dụng', icon: Landmark },
-      { to: '/masters/webhooks-roles', label: 'Webhook & Phân quyền', icon: Webhook }
+      { id: 'public-runner', to: '/public-runner', label: 'Khởi tạo & Nộp Phiếu' },
+      { id: 'inbox', to: '/inbox', label: 'Hộp thư Cần tôi duyệt' },
+      { id: 'submissions', to: '/submissions', label: 'Hồ sơ đã nộp & Quá hạn' }
     ]
   }
 ];
@@ -65,37 +66,22 @@ const EXPORT_ROUTE_PREFIXES = [
 export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, onSwitchOrg, notify, children }) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [menuQuery, setMenuQuery] = useState('');
   const [exporting, setExporting] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState({});
   const { exportConfig } = useVinaPageExportContext();
 
   useEffect(() => {
-    setMobileNavOpen(false);
     setExporting('');
   }, [location.pathname]);
 
-  const toggleGroup = (name) =>
-    setOpenGroups((prev) => ({ ...prev, [name]: !prev[name] }));
-
-  const filteredGroups = useMemo(() => {
-    const q = menuQuery.trim().toLowerCase();
-    if (!q) return NAV_GROUPS;
-    return NAV_GROUPS.map((g) => ({
-      ...g,
-      items: g.items.filter((i) => i.label.toLowerCase().includes(q))
-    })).filter((g) => g.items.length > 0);
-  }, [menuQuery]);
+  const topbarGroups = useMemo(() => NAV_GROUPS, []);
 
   const currentOrg = orgs.find((o) => o.current) || orgs[0];
 
   const pageTitle = useMemo(() => {
     for (const g of NAV_GROUPS) {
       for (const it of g.items) {
-        if (it.exact ? location.pathname === it.to : location.pathname.startsWith(it.to)) {
+        if (it.end ? location.pathname === it.to : location.pathname.startsWith(it.to)) {
           return it.label;
         }
       }
@@ -132,201 +118,106 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   const canExportPdf = exportAllowed && !!exportConfig?.onExportPdf;
 
   const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
-  const ssoPortalUrl = session?.ssoPortalUrl || `${ssoAuthority}/portal`;
 
   return (
-    <div className="mf-shell">
-      <header className="mf-topbar">
-        <div className="mf-topbar-left">
-          <button
-            type="button"
-            className="mf-menu-btn"
-            aria-label="Mở menu"
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen((v) => !v)}
-          >
-            <Menu size={18} strokeWidth={1.85} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="mf-sidebar-toggle"
-            aria-label={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
-            title={sidebarCollapsed ? 'Mở rộng menu trái' : 'Thu gọn menu trái'}
-            onClick={() => setSidebarCollapsed((v) => !v)}
-          >
-            {sidebarCollapsed
-              ? <PanelLeftOpen size={18} strokeWidth={1.85} aria-hidden="true" />
-              : <PanelLeftClose size={18} strokeWidth={1.85} aria-hidden="true" />}
-          </button>
-          <VinaAppSwitcherButton />
-          <div className="mf-brand" onClick={() => navigate('/')}>
-            <div className="mf-brand-mark">MF</div>
-            <div className="mf-brand-text">
-              <div className="mf-brand-name">MiniForm Enterprise</div>
-              <div className="mf-brand-sub">Biểu mẫu Động · Phê duyệt Đa cấp · Theo dõi thời hạn xử lý</div>
-            </div>
-          </div>
-        </div>
+    <div className="vsky-shell">
+      <VinaSkyTopbar
+        brandName="MiniForm"
+        brandSub="Enterprise"
+        brandMark="MF"
+        onBrandClick={() => navigate('/')}
+        groups={topbarGroups}
+        activePath={location.pathname}
+        onNavigate={(item) => item?.to && navigate(item.to)}
+        showAppSwitcher={true}
+        rightSlot={(
+          <>
+            <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn mf-top-btn-public" title="Mở thử biểu mẫu công khai">
+              <Globe size={15} strokeWidth={1.85} aria-hidden="true" />
+              <span className="mf-btn-text">Biểu mẫu công khai</span>
+            </NavLink>
+            <VinaNotifBell />
+            <VinaLanguageSwitcher />
 
-        <div className="mf-top-actions">
-          <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn mf-top-btn-public" title="Mở thử biểu mẫu công khai">
-            <Globe size={15} strokeWidth={1.85} aria-hidden="true" />
-            <span className="mf-btn-text">Biểu mẫu công khai</span>
-          </NavLink>
-          <VinaNotifBell />
-          <VinaLanguageSwitcher />
-
-          {session?.authenticated ? (
-            <>
-              <button
-                type="button"
-                className="mf-top-btn mf-top-user"
-                onClick={() => setAccountOpen(true)}
-                title="Thông tin tài khoản & Tổ chức MiniSSO"
-              >
-                <ShieldCheck size={15} strokeWidth={1.85} aria-hidden="true" />
-                <span className="mf-top-user-label">
-                  {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
-                </span>
-              </button>
-              <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất SSO">
-                <LogOut size={15} strokeWidth={1.85} aria-hidden="true" />
-                <span className="mf-btn-text">Đăng xuất</span>
-              </button>
-            </>
-          ) : (
-            <button type="button" className="mf-top-btn" onClick={onStartSsoLogin}>
-              <LogIn size={15} strokeWidth={1.85} aria-hidden="true" />
-              <span className="mf-btn-text">Đăng nhập MiniSSO</span>
-            </button>
-          )}
-        </div>
-      </header>
-
-      <div className="mf-body">
-        {mobileNavOpen && <div className="mobile-nav-backdrop" onClick={() => setMobileNavOpen(false)} />}
-        <aside className={`mf-sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNavOpen ? 'mobile-open' : ''}`}>
-          <div className="mf-sidebar-head">
-            <span className="mf-sidebar-title">Điều hướng Hệ thống</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <button
-                type="button"
-                className="mf-sidebar-close"
-                aria-label="Đóng menu"
-                onClick={() => setMobileNavOpen(false)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-
-          <div className="mf-sidebar-search">
-            <input
-              value={menuQuery}
-              onChange={(e) => setMenuQuery(e.target.value)}
-              placeholder="Lọc nhanh menu..."
-            />
-          </div>
-
-          <nav className="mf-nav-scroll">
-            {filteredGroups.map((grp) => {
-              const isOpen = Boolean(menuQuery.trim()) || Boolean(openGroups[grp.group]);
-              return (
-              <div key={grp.group} className="mf-nav-section">
+            {session?.authenticated ? (
+              <>
                 <button
                   type="button"
-                  className="mf-nav-group mf-nav-group-btn"
-                  aria-expanded={isOpen}
-                  onClick={() => toggleGroup(grp.group)}
+                  className="mf-top-btn mf-top-user"
+                  onClick={() => setAccountOpen(true)}
+                  title="Thông tin tài khoản & Tổ chức MiniSSO"
                 >
-                  <span>{grp.group}</span>
-                  <span className="mf-nav-group-chev" aria-hidden="true">
-                    {isOpen
-                      ? <ChevronDown size={16} strokeWidth={1.85} />
-                      : <ChevronRight size={16} strokeWidth={1.85} />}
+                  <ShieldCheck size={15} strokeWidth={1.85} aria-hidden="true" />
+                  <span className="mf-top-user-label">
+                    {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
                   </span>
                 </button>
-                {isOpen && grp.items.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <NavLink
-                      key={item.to}
-                      to={item.to}
-                      end={item.exact}
-                      onClick={() => setMobileNavOpen(false)}
-                      className={({ isActive }) => `mf-nav-link ${isActive ? 'active' : ''}`}
-                      title={item.label}
-                    >
-                      <Icon size={16} strokeWidth={1.85} style={{ flexShrink: 0 }} />
-                      <span className="mf-nav-label">{item.label}</span>
-                    </NavLink>
-                  );
-                })}
-              </div>
-              );
-            })}
-          </nav>
-
-          <div className="mf-sidebar-foot">
-            <a href={ssoPortalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-              ← Cổng Ứng dụng
-            </a>
-            <span className="mono">v2.0</span>
-          </div>
-        </aside>
-
-        <main className="mf-main">
-          <div className="mf-subbar">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="muted">MiniForm</span>
-              <span className="muted">/</span>
-              <strong style={{ fontSize: 14 }}>{pageTitle}</strong>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              {canExportExcel && (
-                <button
-                  type="button"
-                  className="btn success sm"
-                  disabled={!!exporting}
-                  onClick={() => handleScreenExport('xlsx')}
-                  title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageTitle}`}
-                >
-                  <FileSpreadsheet size={14} />
-                  <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+                <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất SSO">
+                  <LogOut size={15} strokeWidth={1.85} aria-hidden="true" />
+                  <span className="mf-btn-text">Đăng xuất</span>
                 </button>
-              )}
-              {canExportPdf && (
-                <button
-                  type="button"
-                  className="btn danger sm"
-                  disabled={!!exporting}
-                  onClick={() => handleScreenExport('pdf')}
-                  title={`In / Tải PDF · ${exportConfig?.title || pageTitle}`}
-                >
-                  <Printer size={14} />
-                  <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
-                </button>
-              )}
-              {orgs.length > 0 && (
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                  <span className="muted">Tổ chức:</span>
-                  <select
-                    value={currentOrg?.apiKey || ''}
-                    onChange={(e) => onSwitchOrg?.(e.target.value)}
-                    style={{ padding: '4px 8px', fontSize: 12 }}
-                  >
-                    {orgs.map((o) => (
-                      <option key={o.id} value={o.apiKey}>{o.name} ({o.orgCode || 'ORG'})</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-          </div>
+              </>
+            ) : (
+              <button type="button" className="mf-top-btn" onClick={onStartSsoLogin}>
+                <LogIn size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span className="mf-btn-text">Đăng nhập MiniSSO</span>
+              </button>
+            )}
+          </>
+        )}
+      />
 
-          <div className="mf-content">{children}</div>
-        </main>
-      </div>
+      <main className="vsky-main">
+        <div className="mf-subbar no-print">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="muted">MiniForm</span>
+            <span className="muted">/</span>
+            <strong style={{ fontSize: 14 }}>{pageTitle}</strong>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            {canExportExcel && (
+              <button
+                type="button"
+                className="btn success sm"
+                disabled={!!exporting}
+                onClick={() => handleScreenExport('xlsx')}
+                title={`Xuất Excel (.xlsx) · ${exportConfig?.title || pageTitle}`}
+              >
+                <FileSpreadsheet size={14} />
+                <span>{exporting === 'xlsx' ? 'Đang xuất...' : 'Xuất Excel (.xlsx)'}</span>
+              </button>
+            )}
+            {canExportPdf && (
+              <button
+                type="button"
+                className="btn danger sm"
+                disabled={!!exporting}
+                onClick={() => handleScreenExport('pdf')}
+                title={`In / Tải PDF · ${exportConfig?.title || pageTitle}`}
+              >
+                <Printer size={14} />
+                <span>{exporting === 'pdf' ? 'Đang tạo PDF...' : 'In / Tải PDF'}</span>
+              </button>
+            )}
+            {orgs.length > 0 && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                <span className="muted">Tổ chức:</span>
+                <select
+                  value={currentOrg?.apiKey || ''}
+                  onChange={(e) => onSwitchOrg?.(e.target.value)}
+                  style={{ padding: '4px 8px', fontSize: 12 }}
+                >
+                  {orgs.map((o) => (
+                    <option key={o.id} value={o.apiKey}>{o.name} ({o.orgCode || 'ORG'})</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div className="mf-content">{children}</div>
+      </main>
 
       {accountOpen && session?.authenticated && (
         <ModalBackdrop onClose={() => setAccountOpen(false)}>
