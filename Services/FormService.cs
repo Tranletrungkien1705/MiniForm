@@ -1131,6 +1131,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.NormalizedAmountVnd, s.CurrencyCode, s.ResubmitCount, s.PayloadSha256,
             s.Reviewer, s.ReviewNote, s.VoidedBy, s.VoidReason, s.VoidedAt,
             s.SubmittedAt, s.ReviewedAt,
+            returnedFields = string.IsNullOrWhiteSpace(s.ReturnedFieldsJson)
+                ? Array.Empty<string>()
+                : (JsonSerializer.Deserialize<string[]>(s.ReturnedFieldsJson, JsonOpts) ?? Array.Empty<string>()),
             tasks,
             auditTrail = audits,
             revisions = revisions.Select(r => new

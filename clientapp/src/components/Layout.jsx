@@ -100,6 +100,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         }
       }
     }
+    if (location.pathname.startsWith('/submissions/')) return 'Chi tiết Hồ sơ & Phê duyệt';
     if (location.pathname.startsWith('/designer')) return 'Thiết kế & Phiên bản Biểu mẫu';
     return 'MiniForm Enterprise';
   }, [location.pathname]);

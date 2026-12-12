@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, RotateCcw, XCircle, AlertTriangle, Printer, Shield, Ban, Send } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AlertTriangle, Printer } from 'lucide-react';
 import { apiFetch, downloadFile, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../api';
-import { DrawerBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge, SlaPill } from '../components/StatusBadge';
 import { useVinaPageExport } from '../vinacore-ui';
 
 export default function SubmissionsPage({ inboxMode = false, notify }) {
+  const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [forms, setForms] = useState([]);
@@ -16,9 +16,6 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
   const [status, setStatus] = useState(inboxMode ? 'ACTIVE_PENDING' : '');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [detail, setDetail] = useState(null);
-  const [note, setNote] = useState('');
-  const [acting, setActing] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -66,44 +63,18 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
     )
   }, [rows, inboxMode]);
 
-  const openDetail = async (id) => {
-    try {
-      const d = await apiFetch(`/api/submissions/${id}`);
-      setDetail(d);
-      setNote('');
-    } catch (e) {
-      notify?.(false, e.message);
-    }
+  const openDetail = (id) => {
+    navigate(`/submissions/${id}`);
   };
 
   useEffect(() => {
     const openId = searchParams.get('open');
     if (openId) {
-      openDetail(openId);
       searchParams.delete('open');
       setSearchParams(searchParams, { replace: true });
+      navigate(`/submissions/${openId}`, { replace: true });
     }
   }, []);
-
-  const performAction = async (action) => {
-    if (!detail) return;
-    setActing(true);
-    try {
-      await apiFetch(`/api/submissions/${detail.id}/act`, {
-        method: 'POST',
-        body: JSON.stringify({ action, note })
-      });
-      notify?.(true, `Đã thực hiện "${action}" cho hồ sơ ${detail.submissionCode}.`);
-      await openDetail(detail.id);
-      load();
-    } catch (e) {
-      notify?.(false, e.message);
-    } finally {
-      setActing(false);
-    }
-  };
-
-  const canReview = detail && ['Pending', 'Submitted', 'Level1Review', 'Level2Review', 'Level3Review', 'Escalated'].includes(detail.status);
 
   const sweepSla = async () => {
     try {
@@ -111,13 +82,6 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
       notify?.(true, `Đã quét SLA: phát hiện & leo thang ${res.escalatedCount} hồ sơ quá hạn.`);
       load();
     } catch (e) { notify?.(false, e.message); }
-  };
-
-  const renderFieldVal = (val) => {
-    if (typeof val === 'boolean') return val ? 'Có' : 'Không';
-    if (Array.isArray(val)) return val.map((r, i) => `#${i + 1}: ${Object.values(r || {}).join(' · ')}`).join(' | ') || '0 dòng';
-    if (val && typeof val === 'object') return JSON.stringify(val);
-    return (val ?? '—').toString();
   };
 
   return (
@@ -171,7 +135,7 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
         ]}
         rows={rows}
         renderRow={(s) => (
-          <tr key={s.id} style={{ cursor: 'pointer' }} onClick={() => openDetail(s.id)}>
+          <tr key={s.id} data-no-row-detail="true" style={{ cursor: 'pointer' }} onClick={() => openDetail(s.id)}>
             <td className="mono" style={{ fontWeight: 700, color: 'var(--brand)' }}>{s.submissionCode}</td>
             <td>
               <div className="mono" style={{ fontSize: 11.5, fontWeight: 700 }}>{s.formCode}</div>
@@ -200,153 +164,6 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
           </tr>
         )}
       />
-
-      {detail && (
-        <DrawerBackdrop onClose={() => setDetail(null)}>
-          <div className="drawer" onClick={(e) => e.stopPropagation()}>
-            <div className="drawer-head">
-              <div>
-                <div className="mono" style={{ fontSize: 12, color: 'var(--brand)', fontWeight: 700 }}>{detail.submissionCode}</div>
-                <strong style={{ fontSize: 15 }}>{detail.formCode} — {detail.formTitle}</strong>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  onClick={() => downloadFile(`/api/v1/export/submissions/${detail.id}/form.pdf`, `${detail.submissionCode}.pdf`).catch((e) => notify?.(false, e.message))}
-                >
-                  <Printer size={14} /> In Phiếu PDF
-                </button>
-                <button type="button" className="btn ghost sm" onClick={() => setDetail(null)}>Đóng</button>
-              </div>
-            </div>
-
-            <div className="drawer-body">
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginBottom: 14 }}>
-                <StatusBadge status={detail.status} />
-                <SlaPill dueAt={detail.dueAt} status={detail.status} />
-                <span className="badge gray mono">Bước {detail.currentStepNo}/{detail.totalSteps}</span>
-                {detail.normalizedAmountVnd ? <span className="badge info tnum">{fmtVnd(detail.normalizedAmountVnd)}</span> : null}
-              </div>
-
-              <div className="card" style={{ padding: 12, marginBottom: 14, background: 'var(--surface-subtle)' }}>
-                <div style={{ fontSize: 12.5 }}><strong>Người nộp:</strong> {detail.submitterName} ({detail.submitterEmail || '—'})</div>
-                <div style={{ fontSize: 12.5, marginTop: 4 }}><strong>Thời gian nộp:</strong> {fmtDate(detail.submittedAt)} · <strong>Hạn SLA:</strong> {fmtDate(detail.dueAt)}</div>
-                {detail.payloadSha256 && (
-                  <div className="mono muted" style={{ fontSize: 11, marginTop: 4 }}>SHA-256: {detail.payloadSha256.slice(0, 32)}…</div>
-                )}
-              </div>
-
-              <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>1. Nội dung Kê khai</h3>
-              <div className="table-wrap" style={{ marginBottom: 16 }}>
-                <table>
-                  <thead><tr><th>Chỉ tiêu</th><th>Giá trị</th></tr></thead>
-                  <tbody>
-                    {(detail.fields || []).map((f) => {
-                      const val = detail.data?.[f.name];
-                      return (
-                        <tr key={f.name}>
-                          <td style={{ fontWeight: 600, width: '42%' }}>{f.label}</td>
-                          <td>{renderFieldVal(val)}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>2. Lộ trình Phê duyệt Đa cấp</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
-                {(detail.tasks || []).map((t) => (
-                  <div key={t.id} style={{ padding: 10, borderRadius: 9, border: '1px solid var(--border)', background: t.status === 'Pending' || t.status === 'Escalated' ? 'var(--warn-bg)' : '#fff' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: 12.5 }}>Bước {t.stepNo}: {t.stepName}</strong>
-                      <StatusBadge status={t.status} />
-                    </div>
-                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
-                      Phụ trách: <strong>{t.actBy || t.actedBy || t.assignedTo}</strong> · Hạn: {fmtDate(t.dueAt)}
-                    </div>
-                    {t.decisionNote && <div style={{ fontSize: 12, marginTop: 4 }}>Ý kiến: <em>{t.decisionNote}</em></div>}
-                  </div>
-                ))}
-              </div>
-
-              {(canReview || detail.status === 'Draft' || detail.status === 'Approved') && (
-                <div className="card" style={{ padding: 12, background: 'var(--brand-soft)', borderColor: 'var(--brand-border)', marginBottom: 16 }}>
-                  <div style={{ fontWeight: 700, marginBottom: 6, fontSize: 13 }}>Xử lý Luồng Phê duyệt</div>
-                  <textarea
-                    rows={2}
-                    style={{ width: '100%', marginBottom: 8 }}
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                    placeholder="Nhập ý kiến thẩm định, yêu cầu bổ sung hoặc lý do thu hồi..."
-                  />
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {detail.status === 'Draft' && (
-                      <button type="button" className="btn sm" disabled={acting} onClick={() => performAction('Submit')}>
-                        <Send size={14} /> Nộp trình duyệt
-                      </button>
-                    )}
-                    {canReview && (
-                      <>
-                        <button type="button" className="btn success sm" disabled={acting} onClick={() => performAction('Approve')}>
-                          <CheckCircle2 size={14} /> Phê duyệt bước này
-                        </button>
-                        <button type="button" className="btn warn sm" disabled={acting} onClick={() => performAction('ReturnForRevision')}>
-                          <RotateCcw size={14} /> Trả về bổ sung
-                        </button>
-                        <button type="button" className="btn danger sm" disabled={acting} onClick={() => performAction('Reject')}>
-                          <XCircle size={14} /> Từ chối
-                        </button>
-                        <button type="button" className="btn ghost sm" disabled={acting} onClick={() => performAction('Escalate')}>
-                          <AlertTriangle size={14} /> Leo thang SLA
-                        </button>
-                      </>
-                    )}
-                    {detail.status === 'Approved' && (
-                      <button type="button" className="btn danger sm" disabled={acting} onClick={() => performAction('Void')}>
-                        <Ban size={14} /> Thu hồi quyết định (Void)
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              <h3 style={{ fontSize: 13.5, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
-                <Shield size={14} color="var(--teal)" /> Nhật ký Kiểm toán Bất biến (SHA-256 Chain)
-              </h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
-                {(detail.auditTrail || []).map((a) => (
-                  <div key={a.id} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <strong>{a.action}: {a.fromStatus} → {a.toStatus}</strong>
-                      <span className="muted">{fmtDate(a.createdAt)}</span>
-                    </div>
-                    <div className="muted">Tác nhân: {a.actorEmail} ({a.actorRole})</div>
-                    <div className="mono muted" style={{ fontSize: 10.5 }}>Hash: {a.entryHash?.slice(0, 28)}…</div>
-                  </div>
-                ))}
-              </div>
-
-              <h3 style={{ fontSize: 13.5, marginBottom: 8 }}>4. Lịch sử Phiên bản Dữ liệu (Submission Revisions)</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {(detail.revisions || []).length === 0 ? (
-                  <div className="muted">Chưa có bản ghi phiên bản bổ sung.</div>
-                ) : (detail.revisions || []).map((rev) => (
-                  <div key={rev.id || rev.versionNo} style={{ padding: 8, borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-subtle)', fontSize: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span className="badge info mono">v{rev.versionNo}</span>
-                      <span className="muted">{fmtDate(rev.createdAt)}</span>
-                    </div>
-                    <div style={{ marginTop: 4 }}><strong>Người sửa:</strong> {rev.changedBy} — {rev.changeNote || 'Cập nhật hồ sơ'}</div>
-                    <div className="mono muted" style={{ fontSize: 10.5, marginTop: 2 }}>SHA256: {(rev.payloadSha256 || '').slice(0, 24)}…</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </DrawerBackdrop>
-      )}
     </>
   );
 }

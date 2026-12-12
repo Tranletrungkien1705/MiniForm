@@ -8,6 +8,7 @@ import DashboardPage from './pages/DashboardPage';
 import FormsListPage from './pages/FormsListPage';
 import FormDesignerPage from './pages/FormDesignerPage';
 import SubmissionsPage from './pages/SubmissionsPage';
+import SubmissionDetailPage from './pages/SubmissionDetailPage';
 import PublicFormPage from './pages/PublicFormPage';
 import BiReportsPage from './pages/BiReportsPage';
 import SerialTemplatesPage from './pages/SerialTemplatesPage';
@@ -202,6 +203,7 @@ function AppShell() {
               <Route path="/designer" element={<FormDesignerPage notify={notify} />} />
               <Route path="/designer/:id" element={<FormDesignerPage notify={notify} />} />
               <Route path="/submissions" element={<SubmissionsPage notify={notify} />} />
+              <Route path="/submissions/:id" element={<SubmissionDetailPage notify={notify} />} />
               <Route path="/public-runner" element={<PublicFormPage notify={notify} />} />
               <Route path="/masters/categories" element={<FormCategoriesPage notify={notify} />} />
               <Route path="/masters/templates" element={<SerialTemplatesPage notify={notify} />} />
