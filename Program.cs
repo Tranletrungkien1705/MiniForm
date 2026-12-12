@@ -107,6 +107,7 @@ _ = Task.Run(async () =>
 app.UseFleetObs();
 FleetObs.ReportLicense(ssoAuthority, "miniform");
 app.UseRateLimiter();
+app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -140,7 +141,7 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
-// Tenant context binding — strictly require authenticated user to switch tenant via header/cookie
+// Tenant context binding â€” strictly require authenticated user to switch tenant via header/cookie
 app.Use(async (ctx, next) =>
 {
     if (ctx.User.Identity?.IsAuthenticated == true)
@@ -161,19 +162,19 @@ app.Use(async (ctx, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
-// ===== Quản lý Biểu mẫu động & Phiên bản =====
+// ===== Quáº£n lĂ½ Biá»ƒu máº«u Ä‘á»™ng & PhiĂªn báº£n =====
 app.MapGet("/api/forms/dashboard", async (IFormService svc) => Results.Ok(await svc.DashboardAsync())).RequireAuthorization();
 app.MapGet("/api/forms", async (string? status, string? q, int? page, int? pageSize, IFormService svc) =>
     Results.Ok(await svc.ListFormsAsync(status, q, page ?? 1, pageSize ?? 50))).RequireAuthorization();
 app.MapGet("/api/forms/{id:long}", async (long id, IFormService svc) =>
 {
     var f = await svc.GetFormAsync(id);
-    return f is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
 }).RequireAuthorization();
 app.MapGet("/api/forms/{id:long}/versions", async (long id, IFormService svc) =>
 {
     var v = await svc.GetFormVersionsAsync(id);
-    return v is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(v);
+    return v is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(v);
 }).RequireAuthorization();
 app.MapPost("/api/forms", async (CreateDynamicFormDto dto, ClaimsPrincipal u, IFormService svc) =>
 {
@@ -183,30 +184,30 @@ app.MapPost("/api/forms", async (CreateDynamicFormDto dto, ClaimsPrincipal u, IF
 app.MapPut("/api/forms/{id:long}", async (long id, UpdateDynamicFormDto dto, ClaimsPrincipal u, IFormService svc) =>
 {
     var f = await svc.UpdateFormAsync(id, dto, ActorOf(u));
-    return f is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
 }).RequireAuthorization();
 app.MapPost("/api/forms/{id:long}/publish", async (long id, ClaimsPrincipal u, IFormService svc) =>
 {
     var f = await svc.PublishFormAsync(id, ActorOf(u));
-    return f is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
 }).RequireAuthorization();
 app.MapPost("/api/forms/{id:long}/suspend", async (long id, IFormService svc) =>
 {
     var f = await svc.SuspendFormAsync(id);
-    return f is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
 }).RequireAuthorization();
 app.MapPost("/api/forms/{id:long}/archive", async (long id, IFormService svc) =>
 {
     var f = await svc.ArchiveFormAsync(id);
-    return f is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
 }).RequireAuthorization();
 app.MapGet("/api/forms/{id:long}/export-csv", async (long id, IFormService svc) =>
 {
     var exp = await svc.ExportFormCsvAsync(id);
-    return exp is null ? Results.NotFound(new { error = "Không thấy biểu mẫu." }) : Results.File(exp.Value.Content, "text/csv; charset=utf-8", exp.Value.FileName);
+    return exp is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.File(exp.Value.Content, "text/csv; charset=utf-8", exp.Value.FileName);
 }).RequireAuthorization();
 
-// ===== Xuất Excel (.xlsx) & In Báo cáo / Phiếu PDF (PdfSharpCore) =====
+// ===== Xuáº¥t Excel (.xlsx) & In BĂ¡o cĂ¡o / Phiáº¿u PDF (PdfSharpCore) =====
 app.MapGet("/api/v1/export/forms.xlsx", async (IFormExportService exp, CancellationToken ct) =>
 {
     var file = await exp.ExportFormsExcelAsync(ct);
@@ -217,7 +218,7 @@ app.MapGet("/api/v1/export/forms/{id:long}/summary.pdf", async (long id, IFormEx
 {
     var file = await exp.ExportFormSummaryPdfAsync(id, ct);
     return file is null
-        ? Results.NotFound(new { error = "Không thấy biểu mẫu." })
+        ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." })
         : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
 }).RequireAuthorization();
 
@@ -225,7 +226,7 @@ app.MapGet("/api/v1/export/submissions/{id:long}/form.pdf", async (long id, IFor
 {
     var file = await exp.ExportSubmissionPdfAsync(id, ct);
     return file is null
-        ? Results.NotFound(new { error = "Không thấy hồ sơ." })
+        ? Results.NotFound(new { error = "KhĂ´ng tháº¥y há»“ sÆ¡." })
         : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
 }).RequireAuthorization();
 
@@ -233,7 +234,7 @@ app.MapGet("/api/v1/export/templates/{id:long}/ledger.pdf", async (long id, IFor
 {
     var file = await exp.ExportTemplateLedgerPdfAsync(id, ct);
     return file is null
-        ? Results.NotFound(new { error = "Không thấy dải phôi." })
+        ? Results.NotFound(new { error = "KhĂ´ng tháº¥y dáº£i phĂ´i." })
         : Results.File(file.Value.Content, "application/pdf", file.Value.FileName);
 }).RequireAuthorization();
 
@@ -259,7 +260,7 @@ app.MapPost("/api/v1/export/table.pdf", (TableExportDto dto, IFormExportService 
 app.MapGet("/api/public/forms/{slug}", async (string slug, IFormService svc) =>
 {
     var f = await svc.GetPublicFormAsync(slug);
-    return f is null ? Results.NotFound(new { error = "Biểu mẫu không tồn tại hoặc chưa phát hành." }) : Results.Ok(f);
+    return f is null ? Results.NotFound(new { error = "Biá»ƒu máº«u khĂ´ng tá»“n táº¡i hoáº·c chÆ°a phĂ¡t hĂ nh." }) : Results.Ok(f);
 }).AllowAnonymous();
 
 app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto dto, IFormService svc) =>
@@ -267,7 +268,7 @@ app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto
     try
     {
         var r = await svc.SubmitPublicFormAsync(slug, dto);
-        return r is null ? Results.NotFound(new { error = "Biểu mẫu không tồn tại hoặc chưa phát hành." }) : Results.Ok(r);
+        return r is null ? Results.NotFound(new { error = "Biá»ƒu máº«u khĂ´ng tá»“n táº¡i hoáº·c chÆ°a phĂ¡t hĂ nh." }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).AllowAnonymous().RequireRateLimiting("public-submit");
@@ -275,7 +276,7 @@ app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto
 app.MapGet("/api/public/submissions/track/{code}", async (string code, IFormService svc) =>
 {
     var r = await svc.TrackPublicSubmissionAsync(code);
-    return r is null ? Results.NotFound(new { error = "Không tìm thấy mã hồ sơ." }) : Results.Ok(r);
+    return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ há»“ sÆ¡." }) : Results.Ok(r);
 }).AllowAnonymous();
 
 app.MapPost("/api/public/submissions/{code}/resubmit", async (string code, ResubmitDto dto, IFormService svc) =>
@@ -283,19 +284,19 @@ app.MapPost("/api/public/submissions/{code}/resubmit", async (string code, Resub
     try
     {
         var r = await svc.ResubmitPublicSubmissionAsync(code, dto.Data ?? new(), dto.Note);
-        return r is null ? Results.NotFound(new { error = "Không tìm thấy mã hồ sơ." }) : Results.Ok(r);
+        return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ há»“ sÆ¡." }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).AllowAnonymous().RequireRateLimiting("public-submit");
 
-// ===== Hồ sơ nộp & Luồng Phê duyệt Đa cấp =====
+// ===== Há»“ sÆ¡ ná»™p & Luá»“ng PhĂª duyá»‡t Äa cáº¥p =====
 app.MapGet("/api/submissions", async (long? formId, string? status, string? q, int? page, int? pageSize, string? inboxFor, IFormService svc) =>
     Results.Ok(await svc.ListSubmissionsAsync(formId, status, q, page ?? 1, pageSize ?? 50, inboxFor))).RequireAuthorization();
 
 app.MapGet("/api/submissions/{id:long}", async (long id, IFormService svc) =>
 {
     var s = await svc.GetSubmissionAsync(id);
-    return s is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(s);
+    return s is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y há»“ sÆ¡." }) : Results.Ok(s);
 }).RequireAuthorization();
 
 app.MapPost("/api/submissions/{id:long}/review", async (long id, ReviewSubmissionDto dto, ClaimsPrincipal u, IFormService svc) =>
@@ -303,7 +304,7 @@ app.MapPost("/api/submissions/{id:long}/review", async (long id, ReviewSubmissio
     try
     {
         var s = await svc.ReviewSubmissionAsync(id, dto, ActorOf(u));
-        return s is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(s);
+        return s is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y há»“ sÆ¡." }) : Results.Ok(s);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
@@ -313,7 +314,7 @@ app.MapPost("/api/submissions/{id:long}/act", async (long id, SubmissionActionDt
     try
     {
         var s = await svc.ActSubmissionAsync(id, dto, ActorOf(u));
-        return s is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(s);
+        return s is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y há»“ sÆ¡." }) : Results.Ok(s);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
@@ -321,7 +322,7 @@ app.MapPost("/api/submissions/{id:long}/act", async (long id, SubmissionActionDt
 app.MapGet("/api/submissions/{id:long}/revisions", async (long id, IFormService svc) =>
 {
     var revs = await svc.GetSubmissionRevisionsAsync(id);
-    return revs is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(revs);
+    return revs is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y há»“ sÆ¡." }) : Results.Ok(revs);
 }).RequireAuthorization();
 
 app.MapPost("/api/v1/workflows/sla-sweep", async (ClaimsPrincipal u, IFormService svc) =>
@@ -338,7 +339,7 @@ app.MapGet("/api/orgs", async (AppDbContext db, ITenantContext tc) =>
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
 {
-    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cần Name." });
+    if (string.IsNullOrWhiteSpace(dto.Name)) return Results.BadRequest(new { error = "Cáº§n Name." });
     var org = new Org
     {
         OrgCode = "ORG-" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant(),
@@ -349,11 +350,11 @@ app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>
     return Results.Ok(new { orgId = org.Id, apiKey = org.ApiKey });
 }).RequireAuthorization();
 
-// ===== Quản lý Phôi / Ấn chỉ =====
+// ===== Quáº£n lĂ½ PhĂ´i / áº¤n chá»‰ =====
 app.MapPost("/api/templates", async (RegisterTemplateDto dto, IFormService svc) =>
 {
     if (string.IsNullOrWhiteSpace(dto.TemplateNo) || string.IsNullOrWhiteSpace(dto.Symbol))
-        return Results.BadRequest(new { error = "Cần TemplateNo và Symbol." });
+        return Results.BadRequest(new { error = "Cáº§n TemplateNo vĂ  Symbol." });
     try { return Results.Ok(await svc.RegisterAsync(dto)); }
     catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
 }).RequireAuthorization();
@@ -366,7 +367,7 @@ app.MapPost("/api/templates/{id:long}/allocate", async (long id, AllocateDto dto
     try
     {
         var r = await svc.AllocateAsync(id, dto.RefNo);
-        return r is null ? Results.NotFound(new { id, error = "Không thấy template." }) : Results.Ok(r);
+        return r is null ? Results.NotFound(new { id, error = "KhĂ´ng tháº¥y template." }) : Results.Ok(r);
     }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
@@ -374,7 +375,7 @@ app.MapPost("/api/templates/{id:long}/allocate", async (long id, AllocateDto dto
 app.MapPost("/api/templates/{id:long}/cancel/{no:long}", async (long id, long no, CancelDto dto, ClaimsPrincipal u, IFormService svc) =>
 {
     var r = await svc.CancelAsync(id, no, dto.Reason, ActorOf(u), dto.ReplacedBySerial);
-    return r is null ? Results.NotFound(new { id, no, error = "Không thấy số phôi." }) : Results.Ok(r);
+    return r is null ? Results.NotFound(new { id, no, error = "KhĂ´ng tháº¥y sá»‘ phĂ´i." }) : Results.Ok(r);
 }).RequireAuthorization();
 
 app.MapGet("/api/templates/{id:long}/report", async (long id, IFormService svc) =>
@@ -386,7 +387,7 @@ app.MapGet("/api/templates/{id:long}/report", async (long id, IFormService svc) 
 // URGENT SECURITY FIX: RequireAuthorization() on /api/import/form-templates
 app.MapPost("/api/import/form-templates", async (List<ImportFormTplDto> rows, IFormService svc, AppDbContext db, ITenantContext tc) =>
 {
-    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "Không có dữ liệu." });
+    if (rows == null || rows.Count == 0) return Results.BadRequest(new { error = "KhĂ´ng cĂ³ dá»¯ liá»‡u." });
     int added = 0, skipped = 0;
     var orgId = tc.OrgId;
     foreach (var row in rows)
@@ -527,7 +528,7 @@ app.MapDelete("/api/v1/masters/webhooks/{id:long}", async (long id, IMasterAndBi
 app.MapPost("/api/v1/masters/webhooks/{id:long}/test", async (long id, IMasterAndBiService m) =>
 {
     var r = await m.TestTriggerWebhookAsync(id);
-    return r is null ? Results.NotFound(new { error = "Không tìm thấy Webhook." }) : Results.Ok(r);
+    return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y Webhook." }) : Results.Ok(r);
 }).RequireAuthorization();
 
 app.MapGet("/api/v1/masters/member-roles", async (string? q, int? page, int? pageSize, IMasterAndBiService m) =>
