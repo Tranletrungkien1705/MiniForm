@@ -57,7 +57,7 @@ function AppShell() {
   }, []);
 
   const startSsoLogin = useCallback(() => {
-    const returnTo = `${window.location.pathname}${window.location.search}`;
+    const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const base = session?.ssoLoginUrl || '/api/auth/sso/login';
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`);
   }, [session?.ssoLoginUrl]);
@@ -83,18 +83,42 @@ function AppShell() {
     if (ssoErr) {
       setSsoError(ssoErr);
       params.delete('sso_error');
-      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
+      const clean = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
       window.history.replaceState({}, '', clean);
     }
   }, []);
 
+  const ssoRetrying = Boolean(
+    ssoError &&
+      (() => {
+        try {
+          return sessionStorage.getItem('vc_sso_retried') !== '1';
+        } catch {
+          return false;
+        }
+      })()
+  );
+
   useEffect(() => {
-    if (isPublicShareRoute) return;
-    if (session.checked && !session.authenticated && !ssoError) {
-      const returnTo = `${window.location.pathname}${window.location.search}`;
-      window.location.assign(`${session?.ssoLoginUrl || '/api/auth/sso/login'}?returnTo=${encodeURIComponent(returnTo)}`);
+    if (session.authenticated) {
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      return;
     }
-  }, [isPublicShareRoute, session.checked, session.authenticated, session.ssoLoginUrl, ssoError]);
+    if (isPublicShareRoute || !session.checked) return;
+    if (!ssoError) {
+      startSsoLogin();
+      return;
+    }
+    try {
+      if (sessionStorage.getItem('vc_sso_retried') !== '1') {
+        const t = setTimeout(() => {
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          startSsoLogin();
+        }, 1200);
+        return () => clearTimeout(t);
+      }
+    } catch {}
+  }, [isPublicShareRoute, session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
@@ -133,13 +157,13 @@ function AppShell() {
           <Route path="/f/:slug" element={<PublicFormPage standalone notify={notify} />} />
           <Route path="/public/:slug" element={<PublicFormPage standalone notify={notify} />} />
         </Routes>
-      ) : !session.checked || (!session.authenticated && !ssoError) ? (
+      ) : !session.checked || (!session.authenticated && (!ssoError || ssoRetrying)) ? (
         <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
           <div style={{ fontWeight: 600, fontSize: 15 }}>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
         </div>
       ) : !session.authenticated ? (
         <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 16 }}>
-            <div className="card" style={{ maxWidth: 520, width: '100%', margin: 0, textAlign: 'center', padding: 28 }}>
+            <div className="card" style={{ maxWidth: 460, width: '100%', margin: 0, textAlign: 'center', padding: 28 }}>
               <div
                 style={{
                   width: 52, height: 52, borderRadius: 14, background: 'var(--brand)', color: '#fff',
@@ -149,26 +173,15 @@ function AppShell() {
                 MF
               </div>
               <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
-                MiniForm Enterprise — Biểu mẫu Động &amp; Phê duyệt Đa cấp
+                MiniForm Enterprise
               </h2>
               <p className="muted" style={{ margin: '0 0 20px', lineHeight: 1.55 }}>
-                Hệ thống sử dụng <strong>MiniSSO Tập trung</strong> để quản trị Tài khoản &amp; Tổ chức dùng chung cho toàn bộ hệ sinh thái VinaCore. Nếu bạn đã đăng nhập trên MiniSSO, hệ thống sẽ tự động kết nối trong 1 lần bấm.
+                Đăng nhập tập trung MiniSSO chưa hoàn tất ({ssoError}). Vui lòng thử lại.
               </p>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
                 <button type="button" className="btn" onClick={startSsoLogin} style={{ minWidth: 220 }}>
-                  Đăng nhập tập trung qua MiniSSO
+                  Đăng nhập qua MiniSSO
                 </button>
-                <a
-                  href={session.ssoRegisterUrl || 'https://minisso-pw2f.onrender.com/register'}
-                  className="btn ghost"
-                >
-                  Đăng ký tài khoản mới (Lần đầu)
-                </a>
-              </div>
-              <div style={{ marginTop: 14, fontSize: 12.5 }}>
-                <a href={session.ssoPortalUrl || 'https://minisso-pw2f.onrender.com/portal'} className="muted" style={{ textDecoration: 'underline' }}>
-                  ← Quay lại Cổng 39 Ứng dụng VinaCore
-                </a>
               </div>
             </div>
         </div>
