@@ -652,7 +652,7 @@ export function DelegationsPage({ notify }) {
             <div className="field-group">
               <label>Trạng thái</label>
               <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
-                <option value="Active">Active</option><option value="Scheduled">Scheduled</option><option value="Revoked">Revoked</option>
+                <option value="Active">Đang hoạt động</option><option value="Scheduled">Đã lên lịch</option><option value="Revoked">Đã thu hồi</option>
               </select>
             </div>
           </div>
