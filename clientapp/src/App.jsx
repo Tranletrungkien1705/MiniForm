@@ -102,7 +102,7 @@ function AppShell() {
 
   useEffect(() => {
     if (session.authenticated) {
-      try { sessionStorage.removeItem('vc_sso_retried'); } catch {}
+      try { sessionStorage.removeItem('vc_sso_retried'); } catch (err) { console.warn('[MiniForm] sessionStorage remove failed:', err?.message || err); }
       return;
     }
     if (isPublicShareRoute || !session.checked) return;
@@ -113,12 +113,14 @@ function AppShell() {
     try {
       if (sessionStorage.getItem('vc_sso_retried') !== '1') {
         const t = setTimeout(() => {
-          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch {}
+          try { sessionStorage.setItem('vc_sso_retried', '1'); } catch (err) { console.warn('[MiniForm] sessionStorage set failed:', err?.message || err); }
           startSsoLogin();
         }, 1200);
         return () => clearTimeout(t);
       }
-    } catch {}
+    } catch (err) {
+      console.warn('[MiniForm] sessionStorage read failed:', err?.message || err);
+    }
   }, [isPublicShareRoute, session.checked, session.authenticated, ssoError, startSsoLogin]);
 
   useEffect(() => {
@@ -134,7 +136,10 @@ function AppShell() {
     try {
       const res = await apiFetch('/api/auth/logout', { method: 'POST' });
       ssoLogoutUrl = res?.ssoLogoutUrl || null;
-    } catch {}
+    } catch (err) {
+      console.warn('[MiniForm] logout API failed:', err?.message || err);
+      notify(false, 'Không gọi được máy chủ đăng xuất, đã xóa phiên cục bộ.');
+    }
     setSession({ ...DEFAULT_SESSION, checked: true });
     setOrgs([]);
     if (ssoLogoutUrl) {

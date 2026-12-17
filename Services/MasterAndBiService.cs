@@ -79,8 +79,8 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(c => EF.Functions.Like(c.Code, pat) || EF.Functions.Like(c.Name, pat));
         }
         var totalCount = await query.CountAsync();
-        var cats = await query.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var counts = await db.DynamicForms.Where(f => f.OrgId == Org)
+        var cats = await query.AsNoTracking().OrderBy(c => c.SortOrder).ThenBy(c => c.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var counts = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org)
             .GroupBy(f => f.Category)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count, StringComparer.OrdinalIgnoreCase);
@@ -138,8 +138,8 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(u => EF.Functions.Like(u.UnitCode, pat) || EF.Functions.Like(u.UnitName, pat) || (u.ManagerEmail != null && EF.Functions.Like(u.ManagerEmail, pat)));
         }
         var totalCount = await query.CountAsync();
-        var units = await query.OrderBy(u => u.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var memberCounts = await db.MemberRoles.Where(m => m.OrgId == Org && m.OrgUnitId != null)
+        var units = await query.AsNoTracking().OrderBy(u => u.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var memberCounts = await db.MemberRoles.AsNoTracking().Where(m => m.OrgId == Org && m.OrgUnitId != null)
             .GroupBy(m => m.OrgUnitId!.Value)
             .Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
@@ -202,9 +202,9 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(w => EF.Functions.Like(w.Code, pat) || EF.Functions.Like(w.Name, pat));
         }
         var totalCount = await query.CountAsync();
-        var wfs = await query.OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var wfs = await query.AsNoTracking().OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var steps = await db.WorkflowSteps.AsNoTracking().Where(s => s.OrgId == Org).OrderBy(s => s.StepNo).ToListAsync();
-        var formCounts = await db.DynamicForms.Where(f => f.OrgId == Org && f.DefaultWorkflowId != null)
+        var formCounts = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org && f.DefaultWorkflowId != null)
             .GroupBy(f => f.DefaultWorkflowId!.Value).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
 
@@ -266,7 +266,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             }
             await db.SaveChangesAsync();
         }
-        var savedSteps = await db.WorkflowSteps.Where(s => s.WorkflowId == wf.Id).OrderBy(s => s.StepNo).ToListAsync();
+        var savedSteps = await db.WorkflowSteps.AsNoTracking().Where(s => s.WorkflowId == wf.Id).OrderBy(s => s.StepNo).ToListAsync();
         return new { wf.Id, wf.Code, wf.Name, wf.RoutingMode, wf.AllowSelfApproval, wf.ResumeFromReturnedStep, wf.IsActive, steps = savedSteps };
     }
 
@@ -293,7 +293,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(s => EF.Functions.Like(s.PolicyCode, pat) || EF.Functions.Like(s.Name, pat) || EF.Functions.Like(s.Priority, pat));
         }
         var totalCount = await query.CountAsync();
-        var items = await query.OrderBy(s => s.TargetApprovalHours).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(s => s.TargetApprovalHours).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return new { totalCount, page, pageSize, items };
     }
 
@@ -345,9 +345,9 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(o => EF.Functions.Like(o.Name, pat) || EF.Functions.Like(o.OrgCode, pat));
         }
         var totalCount = await query.CountAsync();
-        var orgs = await query.OrderBy(o => o.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var formCounts = await db.DynamicForms.GroupBy(f => f.OrgId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
-        var subCounts = await db.FormSubmissions.GroupBy(s => s.OrgId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
+        var orgs = await query.AsNoTracking().OrderBy(o => o.CreatedAt).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var formCounts = await db.DynamicForms.AsNoTracking().GroupBy(f => f.OrgId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
+        var subCounts = await db.FormSubmissions.AsNoTracking().GroupBy(s => s.OrgId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count);
 
         var items = orgs.Select(o => new
         {
@@ -398,7 +398,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(d => EF.Functions.Like(d.Code, pat) || EF.Functions.Like(d.Name, pat));
         }
         var totalCount = await query.CountAsync();
-        var datasets = await query.OrderBy(d => d.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var datasets = await query.AsNoTracking().OrderBy(d => d.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var itemsAll = await db.LookupItems.AsNoTracking().Where(i => i.OrgId == Org).OrderBy(i => i.SortOrder).ToListAsync();
         var items = datasets.Select(d => new
         {
@@ -435,7 +435,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(d => EF.Functions.Like(d.DelegationCode, pat) || EF.Functions.Like(d.DelegatorEmail, pat) || EF.Functions.Like(d.DelegateeEmail, pat));
         }
         var totalCount = await query.CountAsync();
-        var items = await query.OrderByDescending(d => d.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderByDescending(d => d.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return new { totalCount, page, pageSize, items };
     }
 
@@ -477,9 +477,9 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(m => EF.Functions.Like(m.RuleCode, pat) || EF.Functions.Like(m.ScopeType, pat) || EF.Functions.Like(m.RequiredRole, pat));
         }
         var totalCount = await query.CountAsync();
-        var list = await query.OrderBy(m => (double)m.MinAmount).ThenBy(m => m.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var units = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
-        var wfs = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var list = await query.AsNoTracking().OrderBy(m => (double)m.MinAmount).ThenBy(m => m.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var units = await db.OrgUnits.AsNoTracking().Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
+        var wfs = await db.WorkflowDefinitions.AsNoTracking().Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
         var items = list.Select(m => new
         {
             m.Id, m.RuleCode, m.ScopeType, m.OrgUnitId,
@@ -540,7 +540,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(w => EF.Functions.Like(w.EndpointCode, pat) || EF.Functions.Like(w.TargetApp, pat) || EF.Functions.Like(w.TargetUrl, pat));
         }
         var totalCount = await query.CountAsync();
-        var items = await query.OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var items = await query.AsNoTracking().OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return new { totalCount, page, pageSize, items };
     }
 
@@ -598,8 +598,8 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 : query.Where(m => EF.Functions.Like(m.UserEmail, pat) || EF.Functions.Like(m.DisplayName, pat) || EF.Functions.Like(m.RoleName, pat));
         }
         var totalCount = await query.CountAsync();
-        var list = await query.OrderByDescending(m => (double)m.MaxApprovalLimitVnd).ThenBy(m => m.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var units = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
+        var list = await query.AsNoTracking().OrderByDescending(m => (double)m.MaxApprovalLimitVnd).ThenBy(m => m.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var units = await db.OrgUnits.AsNoTracking().Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
         var items = list.Select(m => new
         {
             m.Id, m.UserEmail, m.DisplayName, m.OrgUnitId,
@@ -649,11 +649,11 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         if (to.HasValue) subsQuery = subsQuery.Where(s => s.SubmittedAt <= to.Value);
         if (orgUnitId.HasValue) subsQuery = subsQuery.Where(s => s.OrgUnitId == orgUnitId.Value);
 
-        var subs = await subsQuery.ToListAsync();
+        var subs = await subsQuery.AsNoTracking().ToListAsync();
         var subIds = subs.Select(s => s.Id).ToHashSet();
         var tasks = (await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org).ToListAsync()).Where(t => subIds.Contains(t.SubmissionId)).ToList();
-        var members = await db.MemberRoles.Where(m => m.OrgId == Org).ToDictionaryAsync(m => m.UserEmail, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
-        var workflows = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var members = await db.MemberRoles.AsNoTracking().Where(m => m.OrgId == Org).ToDictionaryAsync(m => m.UserEmail, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
+        var workflows = await db.WorkflowDefinitions.AsNoTracking().Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
         var formMap = forms.ToDictionary(f => f.Id);
 
         var volumeByForm = forms.Select(f =>

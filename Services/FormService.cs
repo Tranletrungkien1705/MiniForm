@@ -193,7 +193,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
 
         var totalCount = await query.CountAsync();
-        var items = await query.OrderByDescending(t => t.Id)
+        var items = await query.AsNoTracking().OrderByDescending(t => t.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(t => new
             {
@@ -330,13 +330,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
 
         var totalCount = await query.CountAsync();
-        var forms = await query.OrderByDescending(f => f.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var forms = await query.AsNoTracking().OrderByDescending(f => f.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         var subCounts = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org)
             .GroupBy(s => new { s.FormId, s.Status })
             .Select(g => new { g.Key.FormId, g.Key.Status, Count = g.Count() })
             .ToListAsync();
-        var workflows = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
-        var orgUnits = await db.OrgUnits.Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
+        var workflows = await db.WorkflowDefinitions.AsNoTracking().Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
+        var orgUnits = await db.OrgUnits.AsNoTracking().Where(u => u.OrgId == Org).ToDictionaryAsync(u => u.Id, u => u.UnitName);
 
         var items = forms.Select(f =>
         {
@@ -816,7 +816,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var normalizedAmt = ExtractNormalizedAmount(payload);
 
         // Dynamic AuthorityMatrix routing (amount / orgUnit threshold -> workflow override + dual sign check)
-        var matrices = await db.AuthorityMatrices.Where(m => m.OrgId == f.OrgId && m.IsActive).ToListAsync();
+        var matrices = await db.AuthorityMatrices.AsNoTracking().Where(m => m.OrgId == f.OrgId && m.IsActive).ToListAsync();
         var matchedRule = matrices
             .Where(m => m.OrgUnitId == null || m.OrgUnitId == f.OrgUnitId)
             .Where(m => normalizedAmt.HasValue
@@ -828,7 +828,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         long? effectiveWorkflowId = matchedRule?.WorkflowId ?? f.DefaultWorkflowId;
         var wfSteps = effectiveWorkflowId.HasValue
-            ? await db.WorkflowSteps.Where(w => w.WorkflowId == effectiveWorkflowId.Value).OrderBy(w => w.StepNo).ToListAsync()
+            ? await db.WorkflowSteps.AsNoTracking().Where(w => w.WorkflowId == effectiveWorkflowId.Value).OrderBy(w => w.StepNo).ToListAsync()
             : [];
 
         if (matchedRule?.RequireDualSign == true && wfSteps.Count == 1)
@@ -891,7 +891,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             CreatedAt = now
         });
 
-        var activeDelegations = await db.ApprovalDelegations
+        var activeDelegations = await db.ApprovalDelegations.AsNoTracking()
             .Where(d => d.OrgId == f.OrgId && d.Status == "Active" && d.ValidFrom <= now && d.ValidTo >= now)
             .ToListAsync();
 
@@ -1084,8 +1084,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
 
         var totalCount = await query.CountAsync();
-        var subs = await query.OrderByDescending(s => s.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToDictionaryAsync(f => f.Id);
+        var subs = await query.AsNoTracking().OrderByDescending(s => s.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).ToDictionaryAsync(f => f.Id);
 
         var items = subs.Select(s =>
         {

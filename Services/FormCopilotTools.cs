@@ -193,6 +193,7 @@ public sealed class ListMyPendingApprovalsTool(IServiceScopeFactory scopeFactory
                 .OrderByDescending(s => s.Status == "Escalated")
                 .ThenBy(s => s.DueAt ?? DateTime.MaxValue)
                 .ThenByDescending(s => s.Id)
+                .AsNoTracking()
                 .ToListAsync(ct);
 
             if (!string.IsNullOrWhiteSpace(statusFilter))

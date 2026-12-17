@@ -26,7 +26,9 @@ export default function BiReportsPage({ notify }) {
   };
 
   useEffect(() => {
-    apiFetch('/api/v1/masters/org-units?pageSize=100').then((r) => setOrgUnits(r.items || [])).catch(() => {});
+    apiFetch('/api/v1/masters/org-units?pageSize=100')
+      .then((r) => setOrgUnits(r.items || []))
+      .catch((err) => notify?.(false, err?.message || 'Không tải được danh sách phòng ban.'));
   }, []);
 
   useEffect(() => {

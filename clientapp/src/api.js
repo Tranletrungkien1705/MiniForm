@@ -52,7 +52,12 @@ export async function downloadFile(url, fallbackName, options = {}) {
   }
   if (!resp.ok) {
     let msg = `Không thể tải tệp (${resp.status})`;
-    try { const j = await resp.json(); if (j?.error) msg = j.error; } catch {}
+    try {
+      const j = await resp.json();
+      if (j?.error) msg = j.error;
+    } catch (err) {
+      console.warn('[MiniForm] export error response is not JSON:', err?.message || err);
+    }
     throw new Error(msg);
   }
   const blob = await resp.blob();

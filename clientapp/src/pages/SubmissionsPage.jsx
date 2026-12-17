@@ -24,7 +24,9 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
   }, [inboxMode]);
 
   useEffect(() => {
-    apiFetch('/api/forms?pageSize=100').then((r) => setForms(r.items || [])).catch(() => {});
+    apiFetch('/api/forms?pageSize=100')
+      .then((r) => setForms(r.items || []))
+      .catch((err) => notify?.(false, err?.message || 'Không tải được danh sách biểu mẫu.'));
   }, []);
 
   const load = async () => {
