@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft } from 'lucide-react';
 import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
-import DynamicFormRenderer, { validateFormFields } from '../components/DynamicFormRenderer';
+import DynamicFormRenderer, { InlineMediaField, buildFormMediaSvgDataUrl, validateFormFields } from '../components/DynamicFormRenderer';
 import { StatusBadge } from '../components/StatusBadge';
 import { useVinaPageExport } from '../vinacore-ui';
 
@@ -213,10 +213,21 @@ export default function PublicFormPage({ standalone = false, notify }) {
         ) : form ? (
           <>
             <div className="card-header">
-              <div>
-                <div className="mono" style={{ fontSize: 11.5, color: 'var(--brand)', fontWeight: 700 }}>{form.code} · v{form.version} · {form.category}</div>
-                <h2 style={{ margin: '2px 0' }}>{form.title}</h2>
-                {form.description && <div className="muted">{form.description}</div>}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <img
+                  src={form.thumbnailUrl || buildFormMediaSvgDataUrl(form.code || 'FORM', form.category || 'Biểu mẫu')}
+                  alt={form.title || form.code}
+                  style={{ width: 72, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid #cbd5e1', flexShrink: 0 }}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = buildFormMediaSvgDataUrl(form.code || 'FORM', 'Biểu mẫu');
+                  }}
+                />
+                <div>
+                  <div className="mono" style={{ fontSize: 11.5, color: 'var(--brand)', fontWeight: 700 }}>{form.code} · v{form.version} · {form.category}</div>
+                  <h2 style={{ margin: '2px 0' }}>{form.title}</h2>
+                  {form.description && <div className="muted">{form.description}</div>}
+                </div>
               </div>
               <span className="badge ok">Published</span>
             </div>
@@ -240,6 +251,15 @@ export default function PublicFormPage({ standalone = false, notify }) {
               errors={fieldErrors}
               lookups={form.lookups || {}}
             />
+
+            <div className="field-group" style={{ marginTop: 12 }}>
+              <label>Tài liệu / Ảnh / Video minh chứng đính kèm (URL hoặc Tệp data: URI)</label>
+              <InlineMediaField
+                value={values.__mediaAttachments || ''}
+                fallbackCode={form.code || 'FORM'}
+                onChange={(next) => setValues((prev) => ({ ...prev, __mediaAttachments: next }))}
+              />
+            </div>
 
             {form.requirePiiConsent && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 8, background: 'var(--surface-subtle)', border: '1px solid var(--border)', fontSize: 12.5, cursor: 'pointer' }}>
@@ -284,6 +304,12 @@ export default function PublicFormPage({ standalone = false, notify }) {
             {tracked.reviewNote && (
               <div style={{ padding: 10, borderRadius: 8, background: 'var(--warn-bg)', marginBottom: 12, fontSize: 12.5 }}>
                 <strong>Ghi chú thẩm định:</strong> {tracked.reviewNote}
+              </div>
+            )}
+            {tracked.data?.__mediaAttachments && (
+              <div style={{ marginBottom: 12 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>Tài liệu / Ảnh / Video đã đính kèm:</div>
+                <InlineMediaField value={tracked.data.__mediaAttachments} readOnly fallbackCode={tracked.submissionCode} />
               </div>
             )}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>

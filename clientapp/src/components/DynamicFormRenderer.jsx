@@ -1,4 +1,138 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+
+const MEDIA_URL_SPLIT_RE = /(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i;
+
+export function splitMediaUrls(raw) {
+  return String(raw || '')
+    .split(MEDIA_URL_SPLIT_RE)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function classifyMediaUrl(url) {
+  const u = String(url || '').trim();
+  if (/^data:video\//i.test(u) || /\.(mp4|webm|ogg|mov)(?:[?#].*)?$/i.test(u)) return 'video';
+  if (/^data:application\/pdf/i.test(u) || /\.pdf(?:[?#].*)?$/i.test(u)) return 'pdf';
+  return 'image';
+}
+
+export function buildFormMediaSvgDataUrl(code = 'FORM', label = 'Hồ sơ') {
+  const safeCode = String(code || 'FORM').slice(0, 16).replace(/[<>&"']/g, '');
+  const safeLbl = String(label || 'Biểu mẫu').slice(0, 20).replace(/[<>&"']/g, '');
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">` +
+    `<rect width="120" height="80" rx="8" fill="#ecfdf5"/>` +
+    `<rect x="10" y="10" width="100" height="60" rx="6" fill="#ffffff" stroke="#a7f3d0"/>` +
+    `<rect x="20" y="22" width="44" height="6" rx="3" fill="#00703c"/>` +
+    `<rect x="20" y="34" width="76" height="5" rx="2.5" fill="#94a3b8"/>` +
+    `<rect x="20" y="44" width="60" height="5" rx="2.5" fill="#cbd5e1"/>` +
+    `<text x="60" y="63" text-anchor="middle" font-family="Arial,sans-serif" font-size="9" font-weight="700" fill="#00703c">${safeCode} · ${safeLbl}</text>` +
+    `</svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+export function InlineMediaField({ value = '', onChange, readOnly = false, fallbackCode = 'FILE' }) {
+  const [urlDraft, setUrlDraft] = useState('');
+  const items = splitMediaUrls(value);
+  const fallback = buildFormMediaSvgDataUrl(fallbackCode, 'Đính kèm');
+
+  const addEntry = (entry) => {
+    const parts = splitMediaUrls(entry);
+    if (parts.length === 0) return;
+    const next = [...items];
+    parts.forEach((p) => { if (!next.includes(p)) next.push(p); });
+    onChange?.(next.join('\n'));
+  };
+
+  return (
+    <div style={{ display: 'grid', gap: 8, padding: 10, border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface-subtle, #f8fafc)' }}>
+      {!readOnly && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <input
+            type="text"
+            style={{ flex: 1, minWidth: 190 }}
+            value={urlDraft}
+            onChange={(e) => setUrlDraft(e.target.value)}
+            placeholder="Dán URL Ảnh / Video / PDF hoặc data: URI..."
+          />
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => {
+              if (!urlDraft.trim()) return;
+              addEntry(urlDraft);
+              setUrlDraft('');
+            }}
+          >
+            + Thêm URL
+          </button>
+          <input
+            type="file"
+            accept="image/*,video/*,application/pdf"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              const reader = new FileReader();
+              reader.onload = () => addEntry(String(reader.result || ''));
+              reader.readAsDataURL(file);
+            }}
+          />
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        {items.length === 0 ? (
+          <img
+            src={fallback}
+            alt={fallbackCode}
+            style={{ width: 72, height: 48, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+          />
+        ) : items.map((url, i) => {
+          const kind = classifyMediaUrl(url);
+          if (kind === 'video') {
+            return (
+              <video
+                key={`${i}-v`}
+                src={url}
+                controls
+                preload="metadata"
+                style={{ width: 220, maxHeight: 135, borderRadius: 8, border: '1px solid #cbd5e1', background: '#0f172a' }}
+              />
+            );
+          }
+          if (kind === 'pdf') {
+            return (
+              <a
+                key={`${i}-p`}
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn ghost sm"
+              >
+                Tài liệu PDF #{i + 1} ↗
+              </a>
+            );
+          }
+          if (!/^(https?:|data:|\/)/i.test(url)) {
+            return <span key={`${i}-t`} className="badge info">{url}</span>;
+          }
+          return (
+            <img
+              key={`${i}-img`}
+              src={url}
+              alt={`Tệp ${i + 1}`}
+              style={{ width: 72, height: 48, objectFit: 'cover', borderRadius: 6, border: '1px solid #cbd5e1', display: 'block' }}
+              onError={(e) => {
+                e.currentTarget.onerror = null;
+                e.currentTarget.src = fallback;
+              }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export function evalFieldCondition(rule, values) {
   if (!rule || !rule.field) return true;
@@ -169,13 +303,11 @@ export default function DynamicFormRenderer({ fields = [], validationRules = [],
                 <span>{f.placeholder || 'Xác nhận lựa chọn này'}</span>
               </label>
             ) : f.type === 'file' ? (
-              <input
-                type="file"
-                disabled={readOnly}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  setVal(f.name, file ? `${file.name} (${Math.round(file.size / 1024)} KB)` : '');
-                }}
+              <InlineMediaField
+                value={String(val || '')}
+                readOnly={readOnly}
+                fallbackCode={f.name}
+                onChange={(next) => setVal(f.name, next)}
               />
             ) : f.type === 'signature' ? (
               <input

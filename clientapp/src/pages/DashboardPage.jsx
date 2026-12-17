@@ -140,7 +140,11 @@ export default function DashboardPage({ notify }) {
       pendingCount: data.pendingSubmissions,
       countLabel: 'chờ duyệt',
       status: data.pendingSubmissions > 0 ? 'warn' : 'ok',
-      to: '/inbox'
+      to: '/inbox',
+      passLabel: 'Duyệt xong → Báo cáo TAT',
+      passRoute: '/reports',
+      failLabel: 'Trả sửa / Từ chối → Tra cứu HS',
+      failRoute: '/submissions'
     },
     {
       id: 'b6',
@@ -153,7 +157,11 @@ export default function DashboardPage({ notify }) {
       pendingCount: data.breachedCount || 0,
       countLabel: 'SLA/leo thang',
       status: (data.breachedCount || 0) > 0 ? 'danger' : 'ok',
-      to: '/submissions'
+      to: '/submissions',
+      passLabel: 'Đạt SLA → Báo cáo TAT',
+      passRoute: '/reports',
+      failLabel: 'Quá hạn SLA → Chính sách SLA',
+      failRoute: '/masters/sla-policies'
     },
     {
       id: 'b7',
@@ -176,7 +184,10 @@ export default function DashboardPage({ notify }) {
         subtitle="Từ Danh mục Biểu mẫu & Form Designer → Ma trận Thẩm quyền & SLA → Nộp Phiếu → Phê duyệt Đa tầng → Leo thang SLA & Báo cáo TAT."
         steps={workflowSteps}
         activeStepId={(data.breachedCount || 0) > 0 ? 'b6' : data.pendingSubmissions > 0 ? 'b5' : 'b4'}
-        onSelectStep={(step) => step?.to && navigate(step.to)}
+        onSelectStep={(step) => {
+          const target = step?.route || step?.to;
+          if (target) navigate(target);
+        }}
       />
       <div className="kpi-grid">
         <div className="kpi">
