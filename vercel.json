@@ -15,24 +15,28 @@
   ],
   "rewrites": [
     {
+      "source": "/api/auth/:path*",
+      "destination": "https://miniform-kq7n.onrender.com/api/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniform.vercel.app"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://miniform-kq7n.onrender.com/api/:path*"
     },
     {
       "source": "/sso-signin",
-      "destination": "https://miniform-kq7n.onrender.com/sso-signin"
+      "destination": "https://miniform-kq7n.onrender.com/sso-signin?vcOrigin=https%3A%2F%2Fvinacore-miniform.vercel.app"
     },
     {
       "source": "/sso-handoff",
-      "destination": "https://miniform-kq7n.onrender.com/sso-handoff"
+      "destination": "https://miniform-kq7n.onrender.com/sso-handoff?vcOrigin=https%3A%2F%2Fvinacore-miniform.vercel.app"
     },
     {
       "source": "/auth/:path*",
-      "destination": "https://miniform-kq7n.onrender.com/auth/:path*"
+      "destination": "https://miniform-kq7n.onrender.com/auth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniform.vercel.app"
     },
     {
       "source": "/oauth/:path*",
-      "destination": "https://miniform-kq7n.onrender.com/oauth/:path*"
+      "destination": "https://miniform-kq7n.onrender.com/oauth/:path*?vcOrigin=https%3A%2F%2Fvinacore-miniform.vercel.app"
     },
     {
       "source": "/connect/:path*",
