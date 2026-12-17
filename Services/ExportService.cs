@@ -32,8 +32,8 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
     public async Task<(string FileName, byte[] Content)> ExportFormsExcelAsync(CancellationToken ct = default)
     {
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
+        var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
         var formById = forms.ToDictionary(f => f.Id);
 
         using var wb = new XLWorkbook();
@@ -149,7 +149,7 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         if (form is null) return null;
 
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org && s.FormId == form.Id)
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org && s.FormId == form.Id)
             .OrderByDescending(s => s.Id).ToListAsync(ct);
         var fields = ParseSchema(form.SchemaJson);
 
@@ -208,7 +208,7 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
 
         var form = await db.DynamicForms.FirstOrDefaultAsync(f => f.OrgId == Org && f.Id == sub.FormId, ct);
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org && t.SubmissionId == sub.Id).OrderBy(t => t.StepNo).ToListAsync(ct);
+        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org && t.SubmissionId == sub.Id).OrderBy(t => t.StepNo).ToListAsync(ct);
 
         string schemaJson = form?.SchemaJson ?? "[]";
         if (sub.FormVersionId.HasValue)
@@ -284,9 +284,9 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
     public async Task<(string FileName, byte[] Content)> ExportBiOverviewPdfAsync(CancellationToken ct = default)
     {
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
-        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org).ToListAsync(ct);
+        var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).OrderByDescending(f => f.Id).ToListAsync(ct);
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org).OrderByDescending(s => s.Id).ToListAsync(ct);
+        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org).ToListAsync(ct);
 
         var completedWithTimes = subs.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
         double avgTat = completedWithTimes.Count > 0
@@ -339,9 +339,9 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         if (t is null) return null;
 
         var orgName = await db.Orgs.Where(o => o.Id == Org).Select(o => o.Name).FirstOrDefaultAsync(ct) ?? "MiniForm";
-        var issued = await db.Issued.Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(200).ToListAsync(ct);
-        int used = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used", ct);
-        int cancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled", ct);
+        var issued = await db.Issued.AsNoTracking().Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(200).ToListAsync(ct);
+        int used = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used", ct);
+        int cancelled = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled", ct);
         long total = Math.Max(0L, t.ToNo - t.FromNo + 1);
         long remaining = Math.Max(0L, t.ToNo - t.NextNo + 1);
 

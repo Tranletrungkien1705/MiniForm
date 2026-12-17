@@ -84,10 +84,7 @@ public static partial class FormCopilotPlatformExtensions
                         }
                     }
                 }
-                catch
-                {
-                    // Do not fail actor resolution if DB enrichment is unavailable
-                }
+                catch (Exception ex) { System.Diagnostics.Trace.TraceWarning("[VinaCore] Suppressed error: {0}", ex.Message); }
             }
 
             if (roles.Count == 0) roles.Add("Vận hành nội bộ");

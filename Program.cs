@@ -331,7 +331,7 @@ app.MapPost("/api/v1/workflows/sla-sweep", async (ClaimsPrincipal u, IFormServic
 // ===== Organizations & Switch Tenant =====
 app.MapGet("/api/orgs", async (AppDbContext db, ITenantContext tc) =>
 {
-    var orgs = await db.Orgs.OrderBy(o => o.CreatedAt)
+    var orgs = await db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt)
         .Select(o => new { o.Id, o.OrgCode, o.Name, o.TaxCode, o.PlanTier, o.MonthlySubQuota, o.IsActive, o.ApiKey, o.CreatedAt, current = o.Id == tc.OrgId })
         .ToListAsync();
     return Results.Ok(new { currentOrgId = tc.OrgId, items = orgs });

@@ -70,7 +70,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListCategoriesAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.FormCategories.Where(c => c.OrgId == Org);
+        var query = db.FormCategories.AsNoTracking().Where(c => c.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -129,7 +129,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListOrgUnitsAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.OrgUnits.Where(u => u.OrgId == Org);
+        var query = db.OrgUnits.AsNoTracking().Where(u => u.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -193,7 +193,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListWorkflowsAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.WorkflowDefinitions.Where(w => w.OrgId == Org);
+        var query = db.WorkflowDefinitions.AsNoTracking().Where(w => w.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -203,7 +203,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         }
         var totalCount = await query.CountAsync();
         var wfs = await query.OrderBy(w => w.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var steps = await db.WorkflowSteps.Where(s => s.OrgId == Org).OrderBy(s => s.StepNo).ToListAsync();
+        var steps = await db.WorkflowSteps.AsNoTracking().Where(s => s.OrgId == Org).OrderBy(s => s.StepNo).ToListAsync();
         var formCounts = await db.DynamicForms.Where(f => f.OrgId == Org && f.DefaultWorkflowId != null)
             .GroupBy(f => f.DefaultWorkflowId!.Value).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
@@ -284,7 +284,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListSlaPoliciesAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.SlaPolicies.Where(s => s.OrgId == Org);
+        var query = db.SlaPolicies.AsNoTracking().Where(s => s.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -336,7 +336,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListOrgsAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.Orgs.AsQueryable();
+        var query = db.Orgs.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -389,7 +389,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListLookupsAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.LookupDatasets.Where(d => d.OrgId == Org);
+        var query = db.LookupDatasets.AsNoTracking().Where(d => d.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -399,7 +399,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         }
         var totalCount = await query.CountAsync();
         var datasets = await query.OrderBy(d => d.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var itemsAll = await db.LookupItems.Where(i => i.OrgId == Org).OrderBy(i => i.SortOrder).ToListAsync();
+        var itemsAll = await db.LookupItems.AsNoTracking().Where(i => i.OrgId == Org).OrderBy(i => i.SortOrder).ToListAsync();
         var items = datasets.Select(d => new
         {
             d.Id, d.Code, d.Name, d.SourceType, d.IsActive, d.UpdatedAt,
@@ -426,7 +426,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListDelegationsAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.ApprovalDelegations.Where(d => d.OrgId == Org);
+        var query = db.ApprovalDelegations.AsNoTracking().Where(d => d.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -468,7 +468,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListAuthorityMatricesAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.AuthorityMatrices.Where(m => m.OrgId == Org);
+        var query = db.AuthorityMatrices.AsNoTracking().Where(m => m.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -531,7 +531,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListWebhooksAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.WebhookEndpoints.Where(w => w.OrgId == Org);
+        var query = db.WebhookEndpoints.AsNoTracking().Where(w => w.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -589,7 +589,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     public async Task<object> ListMemberRolesAsync(string? q, int page, int pageSize)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.MemberRoles.Where(m => m.OrgId == Org);
+        var query = db.MemberRoles.AsNoTracking().Where(m => m.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -643,15 +643,15 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
 
     public async Task<object> GetBiReportAsync(DateTime? from = null, DateTime? to = null, long? orgUnitId = null)
     {
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToListAsync();
-        var subsQuery = db.FormSubmissions.Where(s => s.OrgId == Org);
+        var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).ToListAsync();
+        var subsQuery = db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org);
         if (from.HasValue) subsQuery = subsQuery.Where(s => s.SubmittedAt >= from.Value);
         if (to.HasValue) subsQuery = subsQuery.Where(s => s.SubmittedAt <= to.Value);
         if (orgUnitId.HasValue) subsQuery = subsQuery.Where(s => s.OrgUnitId == orgUnitId.Value);
 
         var subs = await subsQuery.ToListAsync();
         var subIds = subs.Select(s => s.Id).ToHashSet();
-        var tasks = (await db.ApprovalTasks.Where(t => t.OrgId == Org).ToListAsync()).Where(t => subIds.Contains(t.SubmissionId)).ToList();
+        var tasks = (await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org).ToListAsync()).Where(t => subIds.Contains(t.SubmissionId)).ToList();
         var members = await db.MemberRoles.Where(m => m.OrgId == Org).ToDictionaryAsync(m => m.UserEmail, m => m.DisplayName, StringComparer.OrdinalIgnoreCase);
         var workflows = await db.WorkflowDefinitions.Where(w => w.OrgId == Org).ToDictionaryAsync(w => w.Id, w => w.Name);
         var formMap = forms.ToDictionary(f => f.Id);
@@ -790,9 +790,9 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             .ToList();
 
         // BC26 Serial / Template stock reconciliation
-        var templates = await db.Templates.Where(t => t.OrgId == Org).ToListAsync();
-        var issuedUsed = await db.Issued.CountAsync(i => i.OrgId == Org && i.Status == "Used");
-        var issuedCancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.Status == "Cancelled");
+        var templates = await db.Templates.AsNoTracking().Where(t => t.OrgId == Org).ToListAsync();
+        var issuedUsed = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.Status == "Used");
+        var issuedCancelled = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.Status == "Cancelled");
         long totalRange = templates.Sum(t => Math.Max(0L, t.ToNo - t.FromNo + 1));
         long totalRem = templates.Sum(t => Math.Max(0L, t.ToNo - t.NextNo + 1));
         int lowStockCount = templates.Count(t => (t.ToNo - t.FromNo + 1) > 0 && ((t.ToNo - t.NextNo + 1) * 100.0 / (t.ToNo - t.FromNo + 1)) <= t.LowStockThresholdPct);
@@ -809,7 +809,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             usagePct = totalRange > 0 ? Math.Round((totalRange - totalRem) * 100.0 / totalRange, 1) : 0.0
         };
 
-        var hooks = await db.WebhookEndpoints.Where(w => w.OrgId == Org).ToListAsync();
+        var hooks = await db.WebhookEndpoints.AsNoTracking().Where(w => w.OrgId == Org).ToListAsync();
         var webhookSummary = new
         {
             totalEndpoints = hooks.Count,

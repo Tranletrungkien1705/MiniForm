@@ -29,9 +29,10 @@ public sealed class SlaEscalationWorker(IServiceScopeFactory scopeFactory) : Bac
                 if (!await timer.WaitForNextTickAsync(stoppingToken)) break;
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
             // Normal shutdown
+            Log.Debug(ex, "MiniForm SLA escalation worker stopped on cancellation.");
         }
     }
 }

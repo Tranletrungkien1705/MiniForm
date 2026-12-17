@@ -183,7 +183,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.Templates.Where(t => t.OrgId == Org);
+        var query = db.Templates.AsNoTracking().Where(t => t.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -244,9 +244,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         var t = await db.Templates.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == templateId);
         if (t is null) return null;
-        var used = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used");
-        var cancelled = await db.Issued.CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled");
-        var recent = await db.Issued.Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(30)
+        var used = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Used");
+        var cancelled = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org && i.TemplateId == t.Id && i.Status == "Cancelled");
+        var recent = await db.Issued.AsNoTracking().Where(i => i.OrgId == Org && i.TemplateId == t.Id).OrderByDescending(i => i.No).Take(30)
             .Select(i => new { i.Serial, i.No, i.Status, i.RefNo, i.CancelReason, i.CancelledBy, i.ReplacedBySerial, i.At }).ToListAsync();
         return new
         {
@@ -258,11 +258,11 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     // ── Biểu mẫu động (Dynamic Form Builder → Versioning → Publish → Public Submission → Multi-Level Workflow) ──
     public async Task<object> DashboardAsync()
     {
-        var forms = await db.DynamicForms.Where(f => f.OrgId == Org).ToListAsync();
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org).ToListAsync();
-        var templatesCount = await db.Templates.CountAsync(t => t.OrgId == Org);
-        var issuedCount = await db.Issued.CountAsync(i => i.OrgId == Org);
-        var workflowsCount = await db.WorkflowDefinitions.CountAsync(w => w.OrgId == Org && w.IsActive);
+        var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).ToListAsync();
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org).ToListAsync();
+        var templatesCount = await db.Templates.AsNoTracking().CountAsync(t => t.OrgId == Org);
+        var issuedCount = await db.Issued.AsNoTracking().CountAsync(i => i.OrgId == Org);
+        var workflowsCount = await db.WorkflowDefinitions.AsNoTracking().CountAsync(w => w.OrgId == Org && w.IsActive);
 
         var byForm = forms.Select(f => new
         {
@@ -319,7 +319,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.DynamicForms.Where(f => f.OrgId == Org);
+        var query = db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(f => f.Status == status.Trim());
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -331,7 +331,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         var totalCount = await query.CountAsync();
         var forms = await query.OrderByDescending(f => f.Id).Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
-        var subCounts = await db.FormSubmissions.Where(s => s.OrgId == Org)
+        var subCounts = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org)
             .GroupBy(s => new { s.FormId, s.Status })
             .Select(g => new { g.Key.FormId, g.Key.Status, Count = g.Count() })
             .ToListAsync();
@@ -365,11 +365,11 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (f is null) return null;
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org && s.FormId == f.Id)
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org && s.FormId == f.Id)
             .OrderByDescending(s => s.Id).Take(25)
             .Select(s => new { s.Id, s.SubmissionCode, s.SubmitterName, s.SubmitterEmail, s.Status, s.CurrentStepNo, s.TotalSteps, s.SubmittedAt, s.ReviewedAt, s.Reviewer })
             .ToListAsync();
-        var versions = await db.FormVersions.Where(v => v.OrgId == Org && v.FormId == f.Id)
+        var versions = await db.FormVersions.AsNoTracking().Where(v => v.OrgId == Org && v.FormId == f.Id)
             .OrderByDescending(v => v.VersionNo)
             .Select(v => new { v.Id, v.VersionNo, v.IsPublished, v.ChangeSummary, v.CreatedBy, v.PublishedBy, v.PublishedAt, v.CreatedAt })
             .ToListAsync();
@@ -390,7 +390,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (f is null) return null;
-        var versions = await db.FormVersions.Where(v => v.OrgId == Org && v.FormId == f.Id)
+        var versions = await db.FormVersions.AsNoTracking().Where(v => v.OrgId == Org && v.FormId == f.Id)
             .OrderByDescending(v => v.VersionNo)
             .ToListAsync();
         return new
@@ -606,9 +606,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var lookupItems = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
         if (lookupCodes.Count > 0)
         {
-            var datasets = await db.LookupDatasets.Where(d => d.OrgId == f.OrgId && lookupCodes.Contains(d.Code)).ToListAsync();
+            var datasets = await db.LookupDatasets.AsNoTracking().Where(d => d.OrgId == f.OrgId && lookupCodes.Contains(d.Code)).ToListAsync();
             var dsIds = datasets.Select(d => d.Id).ToList();
-            var items = await db.LookupItems.Where(i => i.OrgId == f.OrgId && dsIds.Contains(i.DatasetId) && i.IsActive).OrderBy(i => i.SortOrder).ToListAsync();
+            var items = await db.LookupItems.AsNoTracking().Where(i => i.OrgId == f.OrgId && dsIds.Contains(i.DatasetId) && i.IsActive).OrderBy(i => i.SortOrder).ToListAsync();
             foreach (var ds in datasets)
                 lookupItems[ds.Code] = items.Where(i => i.DatasetId == ds.Id).Select(i => (object)new { i.ItemCode, i.Label, i.ExtraValue }).ToList();
         }
@@ -701,7 +701,10 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                             ? $"Trường '{field.Label}' không đúng định dạng quy định."
                             : field.ErrorMessage);
                 }
-                catch (RegexMatchTimeoutException) { }
+                catch (RegexMatchTimeoutException ex)
+                {
+                    Console.Error.WriteLine($"[MiniForm] FormService.ValidatePayload regex timeout for field '{field.Name}': {ex.Message}");
+                }
             }
         }
 
@@ -801,7 +804,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (!dto.SaveAsDraft)
             ValidatePayloadAgainstSchema(schema, payload, crossRules);
 
-        var seq = await db.FormSubmissions.CountAsync(s => s.OrgId == f.OrgId) + 1;
+        var seq = await db.FormSubmissions.AsNoTracking().CountAsync(s => s.OrgId == f.OrgId) + 1;
         var code = $"SUB-{DateTime.Today:yyyyMMdd}-{seq:0000}";
         while (await db.FormSubmissions.AnyAsync(s => s.OrgId == f.OrgId && s.SubmissionCode == code))
             code = $"SUB-{DateTime.Today:yyyyMMdd}-{++seq:0000}";
@@ -982,7 +985,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
         if (s is null) return null;
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
-        var tasks = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id).OrderBy(t => t.StepNo)
+        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.SubmissionId == s.Id).OrderBy(t => t.StepNo)
             .Select(t => new { t.StepNo, t.StepName, t.Status, t.DueAt, t.ActedAt, t.DecisionNote }).ToListAsync();
         return new
         {
@@ -1053,7 +1056,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.FormSubmissions.Where(s => s.OrgId == Org);
+        var query = db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org);
         if (formId.HasValue) query = query.Where(s => s.FormId == formId.Value);
         if (!string.IsNullOrWhiteSpace(status))
         {
@@ -1065,7 +1068,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
         if (!string.IsNullOrWhiteSpace(inboxFor))
         {
-            var myPendingSubIds = await db.ApprovalTasks
+            var myPendingSubIds = await db.ApprovalTasks.AsNoTracking()
                 .Where(t => t.OrgId == Org && (t.Status == "Pending" || t.Status == "Escalated"))
                 .Select(t => t.SubmissionId)
                 .Distinct()
@@ -1115,9 +1118,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             if (fv != null) schemaJson = fv.SchemaJson;
         }
 
-        var tasks = await db.ApprovalTasks.Where(t => t.OrgId == Org && t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
-        var audits = await db.AuditLogs.Where(a => a.OrgId == Org && a.SubmissionId == s.Id).OrderBy(a => a.CreatedAt).ToListAsync();
-        var revisions = await db.SubmissionRevisions.Where(r => r.OrgId == Org && r.SubmissionId == s.Id).OrderByDescending(r => r.VersionNo).ToListAsync();
+        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org && t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
+        var audits = await db.AuditLogs.AsNoTracking().Where(a => a.OrgId == Org && a.SubmissionId == s.Id).OrderBy(a => a.CreatedAt).ToListAsync();
+        var revisions = await db.SubmissionRevisions.AsNoTracking().Where(r => r.OrgId == Org && r.SubmissionId == s.Id).OrderByDescending(r => r.VersionNo).ToListAsync();
 
         return new
         {
@@ -1339,7 +1342,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     {
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (s is null) return null;
-        var revs = await db.SubmissionRevisions.Where(r => r.OrgId == Org && r.SubmissionId == id)
+        var revs = await db.SubmissionRevisions.AsNoTracking().Where(r => r.OrgId == Org && r.SubmissionId == id)
             .OrderByDescending(r => r.VersionNo).ToListAsync();
         return new
         {
@@ -1418,7 +1421,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == formId);
         if (f is null) return null;
         var fields = ParseSchema(f.SchemaJson);
-        var subs = await db.FormSubmissions.Where(s => s.OrgId == Org && s.FormId == f.Id)
+        var subs = await db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org && s.FormId == f.Id)
             .OrderByDescending(s => s.Id).ToListAsync();
 
         var sb = new StringBuilder();
