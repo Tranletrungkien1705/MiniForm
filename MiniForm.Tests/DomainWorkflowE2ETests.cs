@@ -191,6 +191,7 @@ public sealed class DomainWorkflowE2ETests : IClassFixture<FormPlatformWebFactor
         var pubSub = await validPublicSubmit.Content.ReadFromJsonAsync<JsonElement>();
         var subId = pubSub.GetProperty("id").GetInt64();
         var subCode = pubSub.GetProperty("submissionCode").GetString()!;
+        var trackingToken = pubSub.GetProperty("trackingToken").GetString()!;
         Assert.StartsWith("SUB-", subCode);
 
         // 5. Authenticated Submission + Review/Approve Flow
@@ -226,8 +227,11 @@ public sealed class DomainWorkflowE2ETests : IClassFixture<FormPlatformWebFactor
             Assert.Equal(HttpStatusCode.OK, actResp.StatusCode);
         }
 
-        // Verify public tracking reflects Approved state
-        var trackResp = await guestClient.GetAsync($"/api/public/submissions/track/{subCode}");
+        // Verify public tracking requires valid trackingToken and reflects Approved state
+        var trackNoTokenResp = await guestClient.GetAsync($"/api/public/submissions/track/{subCode}");
+        Assert.Equal(HttpStatusCode.Forbidden, trackNoTokenResp.StatusCode);
+
+        var trackResp = await guestClient.GetAsync($"/api/public/submissions/track/{subCode}?trackingToken={Uri.EscapeDataString(trackingToken)}");
         Assert.Equal(HttpStatusCode.OK, trackResp.StatusCode);
         var tracked = await trackResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Approved", tracked.GetProperty("status").GetString());

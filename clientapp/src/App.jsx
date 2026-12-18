@@ -205,8 +205,8 @@ function AppShell() {
               <Route path="/inbox" element={<SubmissionsPage inboxMode notify={notify} />} />
               <Route path="/reports" element={<BiReportsPage notify={notify} />} />
               <Route path="/forms" element={<FormsListPage notify={notify} />} />
-              <Route path="/designer" element={<FormDesignerPage notify={notify} />} />
-              <Route path="/designer/:id" element={<FormDesignerPage notify={notify} />} />
+              <Route path="/designer" element={<FormDesignerPage key="new" notify={notify} />} />
+              <Route path="/designer/:id" element={<FormDesignerPage key="edit" notify={notify} />} />
               <Route path="/submissions" element={<SubmissionsPage notify={notify} />} />
               <Route path="/submissions/:id" element={<SubmissionDetailPage notify={notify} />} />
               <Route path="/public-runner" element={<PublicFormPage notify={notify} />} />

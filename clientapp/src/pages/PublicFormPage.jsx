@@ -24,6 +24,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
 
   // Tracking & Resubmit
   const [trackCode, setTrackCode] = useState('');
+  const [trackToken, setTrackToken] = useState('');
   const [tracked, setTracked] = useState(null);
   const [resubmitVals, setResubmitVals] = useState({});
 
@@ -116,6 +117,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
       });
       setReceipt(res);
       setTrackCode(res.submissionCode);
+      setTrackToken(res.trackingToken || '');
       notify?.(true, `Đã nộp hồ sơ ${res.submissionCode} thành công!`);
     } catch (e) {
       setError(e.message);
@@ -126,9 +128,15 @@ export default function PublicFormPage({ standalone = false, notify }) {
   };
 
   const handleTrack = async () => {
-    if (!trackCode.trim()) return;
+    if (!trackCode.trim() || !trackToken.trim()) {
+      notify?.(false, 'Vui lòng nhập đầy đủ Mã hồ sơ và Mã tra cứu (TrackingToken).');
+      return;
+    }
     try {
-      const res = await apiFetch('/api/public/submissions/track/' + encodeURIComponent(trackCode.trim()));
+      const res = await apiFetch(
+        '/api/public/submissions/track/' + encodeURIComponent(trackCode.trim()) +
+        '?trackingToken=' + encodeURIComponent(trackToken.trim())
+      );
       setTracked(res);
       setResubmitVals(res.data || {});
     } catch (e) {
@@ -142,7 +150,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
     try {
       await apiFetch(`/api/public/submissions/${encodeURIComponent(tracked.submissionCode)}/resubmit`, {
         method: 'POST',
-        body: JSON.stringify({ data: resubmitVals, note: 'Người nộp đã bổ sung đầy đủ thông tin' })
+        body: JSON.stringify({ data: resubmitVals, note: 'Người nộp đã bổ sung đầy đủ thông tin', trackingToken: trackToken.trim() })
       });
       notify?.(true, `Đã nộp bổ sung hồ sơ ${tracked.submissionCode}.`);
       handleTrack();
@@ -288,8 +296,9 @@ export default function PublicFormPage({ standalone = false, notify }) {
             <h2 className="card-title">Tra cứu Tiến độ &amp; Bổ sung Hồ sơ</h2>
             <div className="muted">Nhập mã hồ sơ (vd: SUB-2026-0004) để xem tiến độ duyệt hoặc nộp bổ sung khi bị trả sửa</div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input value={trackCode} onChange={(e) => setTrackCode(e.target.value)} placeholder="SUB-2026-0004" />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input value={trackCode} onChange={(e) => setTrackCode(e.target.value)} placeholder="Mã hồ sơ (SUB-...)" />
+            <input value={trackToken} onChange={(e) => setTrackToken(e.target.value)} placeholder="Mã tra cứu (TrackingToken)" />
             <button type="button" className="btn ghost sm" onClick={handleTrack}><Search size={14} /> Tra cứu</button>
           </div>
         </div>

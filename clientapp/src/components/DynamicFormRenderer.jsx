@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 
 const MEDIA_URL_SPLIT_RE = /(?:\r?\n|;\s*(?=https?:|data:|\/)|,\s*(?=https?:|data:|\/))/i;
 
@@ -178,12 +178,38 @@ export function evalCrossRule(rule, values) {
   return ls.localeCompare(rs) * (rule.op === 'lt' || rule.op === 'lte' ? 1 : -1) <= 0;
 }
 
+export function computeFieldValues(fields, values) {
+  const res = {};
+  for (const f of fields || []) {
+    if (f.type === 'computed' && f.formula) {
+      try {
+        const expr = f.formula.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (tok) => {
+          const val = Number(values?.[tok]);
+          return Number.isNaN(val) ? '0' : String(val);
+        });
+        if (/^[0-9+\-*/().\s]+$/.test(expr)) {
+          // Safe arithmetic expression only
+          // eslint-disable-next-line no-new-func
+          const out = Function(`"use strict"; return (${expr});`)();
+          res[f.name] = Number.isFinite(out) ? out : 0;
+        }
+      } catch {
+        res[f.name] = 0;
+      }
+    }
+  }
+  return res;
+}
+
 export function validateFormFields(fields, values, validationRules = []) {
   const errors = {};
+  const computedValues = computeFieldValues(fields, values);
+  const effectiveValues = { ...values, ...computedValues };
   for (const f of fields || []) {
-    if (f.visibleWhen && !evalFieldCondition(f.visibleWhen, values)) continue;
-    const isReq = Boolean(f.required) || (f.requiredWhen ? evalFieldCondition(f.requiredWhen, values) : false);
-    const v = values?.[f.name];
+    if (f.visibleWhen && !evalFieldCondition(f.visibleWhen, effectiveValues)) continue;
+    if (f.type === 'computed') continue;
+    const isReq = Boolean(f.required) || (f.requiredWhen ? evalFieldCondition(f.requiredWhen, effectiveValues) : false);
+    const v = effectiveValues?.[f.name];
     const empty = v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
     if (isReq && empty) {
       errors[f.name] = `Vui lòng nhập "${f.label}".`;
@@ -213,7 +239,7 @@ export function validateFormFields(fields, values, validationRules = []) {
     }
   }
   for (const rule of validationRules || []) {
-    if (!evalCrossRule(rule, values)) {
+    if (!evalCrossRule(rule, effectiveValues)) {
       errors[rule.leftField] = rule.errorMessage || `Vi phạm quy tắc: ${rule.ruleName || rule.leftField}`;
     }
   }
@@ -221,28 +247,22 @@ export function validateFormFields(fields, values, validationRules = []) {
 }
 
 export default function DynamicFormRenderer({ fields = [], validationRules = [], values = {}, onChange, errors = {}, lookups = {}, readOnly = false }) {
-  const computedValues = useMemo(() => {
-    const res = {};
-    for (const f of fields) {
-      if (f.type === 'computed' && f.formula) {
-        try {
-          const expr = f.formula.replace(/[a-zA-Z_][a-zA-Z0-9_]*/g, (tok) => {
-            const val = Number(values?.[tok]);
-            return Number.isNaN(val) ? '0' : String(val);
-          });
-          if (/^[0-9+\-*/().\s]+$/.test(expr)) {
-            // Safe arithmetic expression only
-            // eslint-disable-next-line no-new-func
-            const out = Function(`"use strict"; return (${expr});`)();
-            res[f.name] = Number.isFinite(out) ? out : 0;
-          }
-        } catch {
-          res[f.name] = 0;
-        }
+  const computedValues = useMemo(() => computeFieldValues(fields, values), [fields, values]);
+
+  useEffect(() => {
+    if (readOnly || !onChange) return;
+    const keys = Object.keys(computedValues);
+    if (keys.length === 0) return;
+    let changed = false;
+    const next = { ...values };
+    for (const k of keys) {
+      if (next[k] !== computedValues[k]) {
+        next[k] = computedValues[k];
+        changed = true;
       }
     }
-    return res;
-  }, [fields, values]);
+    if (changed) onChange(next);
+  }, [computedValues, values, readOnly, onChange]);
 
   const setVal = (name, val) => {
     if (readOnly || !onChange) return;

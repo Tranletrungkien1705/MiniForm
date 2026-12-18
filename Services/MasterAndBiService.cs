@@ -646,7 +646,18 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         var forms = await db.DynamicForms.AsNoTracking().Where(f => f.OrgId == Org).ToListAsync();
         var subsQuery = db.FormSubmissions.AsNoTracking().Where(s => s.OrgId == Org);
         if (from.HasValue) subsQuery = subsQuery.Where(s => s.SubmittedAt >= from.Value);
-        if (to.HasValue) subsQuery = subsQuery.Where(s => s.SubmittedAt <= to.Value);
+        if (to.HasValue)
+        {
+            if (to.Value.TimeOfDay == TimeSpan.Zero)
+            {
+                var toExclusive = to.Value.Date.AddDays(1);
+                subsQuery = subsQuery.Where(s => s.SubmittedAt < toExclusive);
+            }
+            else
+            {
+                subsQuery = subsQuery.Where(s => s.SubmittedAt <= to.Value);
+            }
+        }
         if (orgUnitId.HasValue) subsQuery = subsQuery.Where(s => s.OrgUnitId == orgUnitId.Value);
 
         var subs = await subsQuery.AsNoTracking().ToListAsync();

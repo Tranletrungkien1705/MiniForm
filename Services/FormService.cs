@@ -91,9 +91,9 @@ public interface IFormService
     Task<object?> ArchiveFormAsync(long id);
     Task<object?> GetPublicFormAsync(string slug);
     Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto);
-    Task<object?> TrackPublicSubmissionAsync(string code);
-    Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note);
-    Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null);
+    Task<object?> TrackPublicSubmissionAsync(string code, string? trackingToken);
+    Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note, string? trackingToken);
+    Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null, string? currentActor = null, IEnumerable<string>? currentRoles = null);
     Task<object?> GetSubmissionAsync(long id);
     Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null);
     Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null);
@@ -695,6 +695,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             if (field.VisibleWhen != null && !EvalCondition(field.VisibleWhen, payload))
                 continue;
 
+            if (string.Equals(field.Type, "computed", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             bool isRequired = field.Required || (field.RequiredWhen != null && EvalCondition(field.RequiredWhen, payload));
             payload.TryGetValue(field.Name, out var val);
             bool isEmpty = val.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined
@@ -1017,12 +1020,28 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         };
     }
 
-    public async Task<object?> TrackPublicSubmissionAsync(string code)
+    private static void ValidatePublicTrackingAccess(FormSubmission s, DynamicForm? f, string? trackingToken)
+    {
+        if (f is null || !f.AllowPublicTracking)
+            throw new UnauthorizedAccessException("Biểu mẫu này không cho phép tra cứu hoặc bổ sung hồ sơ công khai.");
+
+        var normalizedToken = (trackingToken ?? "").Trim().ToUpperInvariant();
+        if (string.IsNullOrWhiteSpace(normalizedToken) || string.IsNullOrWhiteSpace(s.TrackingTokenHash))
+            throw new UnauthorizedAccessException("Cần cung cấp mã tra cứu (TrackingToken) hợp lệ.");
+
+        var providedBytes = Encoding.UTF8.GetBytes(Sha256Hex(normalizedToken));
+        var storedBytes = Encoding.UTF8.GetBytes(s.TrackingTokenHash.Trim().ToLowerInvariant());
+        if (providedBytes.Length != storedBytes.Length || !CryptographicOperations.FixedTimeEquals(providedBytes, storedBytes))
+            throw new UnauthorizedAccessException("Mã tra cứu (TrackingToken) không chính xác.");
+    }
+
+    public async Task<object?> TrackPublicSubmissionAsync(string code, string? trackingToken)
     {
         code = (code ?? "").Trim().ToUpperInvariant();
-        var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
+        var s = await db.FormSubmissions.AsNoTracking().FirstOrDefaultAsync(x => x.SubmissionCode == code);
         if (s is null) return null;
-        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
+        var f = await db.DynamicForms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == s.FormId);
+        ValidatePublicTrackingAccess(s, f, trackingToken);
         var fields = f != null ? ParseSchema(f.SchemaJson) : [];
         var validationRules = f != null ? ParseValidationRules(f.ValidationRulesJson) : [];
         var lookups = f != null ? await HydrateLookupsAsync(f.OrgId, fields) : new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
@@ -1049,15 +1068,18 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         };
     }
 
-    public async Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note)
+    public async Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note, string? trackingToken)
     {
         code = (code ?? "").Trim().ToUpperInvariant();
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
         if (s is null) return null;
+
+        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
+        ValidatePublicTrackingAccess(s, f, trackingToken);
+
         if (s.Status is not ("ReturnedForRevision" or "Draft"))
             throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} ở trạng thái {s.Status}, không thể nộp bổ sung.");
 
-        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
         if (f != null)
             ValidatePayloadAgainstSchema(ParseSchema(f.SchemaJson), updatedData, ParseValidationRules(f.ValidationRulesJson));
 
@@ -1120,7 +1142,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         return new { s.Id, s.SubmissionCode, s.Status, s.ResubmitCount };
     }
 
-    public async Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null)
+    public async Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null, string? currentActor = null, IEnumerable<string>? currentRoles = null)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
@@ -1136,12 +1158,57 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
         if (!string.IsNullOrWhiteSpace(inboxFor))
         {
-            var myPendingSubIds = await db.ApprovalTasks.AsNoTracking()
-                .Where(t => t.OrgId == Org && (t.Status == "Pending" || t.Status == "Escalated"))
-                .Select(t => t.SubmissionId)
-                .Distinct()
-                .ToListAsync();
-            query = query.Where(s => myPendingSubIds.Contains(s.Id) || s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Escalated" || (s.Status.StartsWith("Level") && s.Status.EndsWith("Review")));
+            var rawInbox = inboxFor.Trim();
+            var isMe = string.Equals(rawInbox, "me", StringComparison.OrdinalIgnoreCase);
+            var targetActor = (isMe ? currentActor : rawInbox)?.Trim();
+            var matchTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrWhiteSpace(targetActor))
+            {
+                matchTargets.Add(targetActor);
+                var targetLower = targetActor.ToLowerInvariant();
+                var memberRoles = await db.MemberRoles.AsNoTracking()
+                    .Where(m => m.OrgId == Org && m.IsActive && m.UserEmail.ToLower() == targetLower)
+                    .Select(m => m.RoleName)
+                    .ToListAsync();
+                foreach (var role in memberRoles)
+                {
+                    if (!string.IsNullOrWhiteSpace(role)) matchTargets.Add(role.Trim());
+                }
+
+                var now = DateTime.Now;
+                var delegatedFromEmails = await db.ApprovalDelegations.AsNoTracking()
+                    .Where(d => d.OrgId == Org && d.Status == "Active" && d.ValidFrom <= now && d.ValidTo >= now && d.DelegateeEmail.ToLower() == targetLower)
+                    .Select(d => d.DelegatorEmail)
+                    .ToListAsync();
+                foreach (var delegator in delegatedFromEmails)
+                {
+                    if (!string.IsNullOrWhiteSpace(delegator)) matchTargets.Add(delegator.Trim());
+                }
+            }
+
+            if (isMe && currentRoles != null)
+            {
+                foreach (var role in currentRoles)
+                {
+                    if (!string.IsNullOrWhiteSpace(role)) matchTargets.Add(role.Trim());
+                }
+            }
+
+            if (matchTargets.Count == 0)
+            {
+                query = query.Where(_ => false);
+            }
+            else
+            {
+                var lowerTargets = matchTargets.Select(x => x.ToLowerInvariant()).Distinct().ToList();
+                var myPendingSubIds = await db.ApprovalTasks.AsNoTracking()
+                    .Where(t => t.OrgId == Org && (t.Status == "Pending" || t.Status == "Escalated") && lowerTargets.Contains(t.AssignedTo.ToLower()))
+                    .Select(t => t.SubmissionId)
+                    .Distinct()
+                    .ToListAsync();
+                query = query.Where(s => myPendingSubIds.Contains(s.Id));
+            }
         }
         if (!string.IsNullOrWhiteSpace(q))
         {

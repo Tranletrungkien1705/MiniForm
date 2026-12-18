@@ -103,12 +103,19 @@ function toApiField(f) {
   };
 }
 
+const createDefaultCode = () => 'FORM-NEW-' + Math.floor(100 + Math.random() * 900);
+
+const createDefaultFields = () => [
+  { ...emptyField(), name: 'fullName', label: 'Họ và tên', type: 'text', required: true, isPii: true },
+  { ...emptyField(), name: 'amount', label: 'Số tiền đề xuất (VNĐ)', type: 'currency', required: true, min: 0 }
+];
+
 export default function FormDesignerPage({ notify }) {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
 
-  const [code, setCode] = useState('FORM-NEW-' + Math.floor(100 + Math.random() * 900));
+  const [code, setCode] = useState(createDefaultCode);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('Nghiệp vụ');
@@ -117,10 +124,7 @@ export default function FormDesignerPage({ notify }) {
   const [orgUnitId, setOrgUnitId] = useState('');
   const [requirePiiConsent, setRequirePiiConsent] = useState(true);
   const [changeSummary, setChangeSummary] = useState('');
-  const [fields, setFields] = useState([
-    { ...emptyField(), name: 'fullName', label: 'Họ và tên', type: 'text', required: true, isPii: true },
-    { ...emptyField(), name: 'amount', label: 'Số tiền đề xuất (VNĐ)', type: 'currency', required: true, min: 0 }
-  ]);
+  const [fields, setFields] = useState(createDefaultFields);
 
   const [categories, setCategories] = useState([]);
   const [workflows, setWorkflows] = useState([]);
@@ -143,9 +147,26 @@ export default function FormDesignerPage({ notify }) {
   }, []);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id) {
+      setCode(createDefaultCode());
+      setTitle('');
+      setDescription('');
+      setCategory('Nghiệp vụ');
+      setPublicSlug('');
+      setDefaultWorkflowId('');
+      setOrgUnitId('');
+      setRequirePiiConsent(true);
+      setChangeSummary('');
+      setFields(createDefaultFields());
+      setValidationRules([]);
+      setPreviewValues({});
+      setDragIdx(null);
+      return;
+    }
+    let cancelled = false;
     apiFetch(`/api/forms/${id}`)
       .then((f) => {
+        if (cancelled) return;
         setCode(f.code || '');
         setTitle(f.title || '');
         setDescription(f.description || '');
@@ -154,10 +175,14 @@ export default function FormDesignerPage({ notify }) {
         setDefaultWorkflowId(f.defaultWorkflowId ? String(f.defaultWorkflowId) : '');
         setOrgUnitId(f.orgUnitId ? String(f.orgUnitId) : '');
         setRequirePiiConsent(f.requirePiiConsent ?? true);
+        setChangeSummary('');
         setFields((f.fields || []).map(toBuilderField));
         setValidationRules(f.validationRules || []);
+        setPreviewValues({});
+        setDragIdx(null);
       })
-      .catch((e) => notify?.(false, e.message));
+      .catch((e) => { if (!cancelled) notify?.(false, e.message); });
+    return () => { cancelled = true; };
   }, [id]);
 
   const updateField = (idx, patch) => {

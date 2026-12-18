@@ -22,7 +22,9 @@ const STATUS_META = {
   Draft: { cls: 'gray', label: 'Bản nháp' },
   Waiting: { cls: 'gray', label: 'Chờ bước trước' },
   Withdrawn: { cls: 'gray', label: 'Đã rút' },
-  Scheduled: { cls: 'info', label: 'Lên lịch' }
+  Scheduled: { cls: 'info', label: 'Lên lịch' },
+  Expired: { cls: 'gray', label: 'Hết hạn' },
+  Revoked: { cls: 'err', label: 'Đã thu hồi' }
 };
 
 export function StatusBadge({ status }) {

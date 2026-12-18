@@ -442,10 +442,10 @@ export default function SubmissionDetailPage({ notify }) {
                   <tbody>
                     {delegations.map((dl) => (
                       <tr key={dl.id}>
-                        <td className="mono" style={{ fontSize: 12 }}>{dl.fromEmail || dl.delegatorEmail || '—'}</td>
-                        <td className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)' }}>{dl.toEmail || dl.delegateEmail || '—'}</td>
-                        <td className="muted" style={{ fontSize: 11.5 }}>{fmtDate(dl.startAt || dl.fromDate)} → {fmtDate(dl.endAt || dl.toDate)}</td>
-                        <td><span className={`badge ${dl.isActive !== false ? 'ok' : 'gray'}`}>{dl.isActive !== false ? 'Hiệu lực' : 'Tắt'}</span></td>
+                        <td className="mono" style={{ fontSize: 12 }}>{dl.delegatorEmail || dl.fromEmail || '—'}</td>
+                        <td className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--brand)' }}>{dl.delegateeEmail || dl.toEmail || '—'}</td>
+                        <td className="muted" style={{ fontSize: 11.5 }}>{fmtDate(dl.validFrom || dl.startAt || dl.fromDate)} → {fmtDate(dl.validTo || dl.endAt || dl.toDate)}</td>
+                        <td><StatusBadge status={dl.status || (dl.isActive !== false ? 'Active' : 'Revoked')} /></td>
                       </tr>
                     ))}
                     {delegations.length === 0 && (

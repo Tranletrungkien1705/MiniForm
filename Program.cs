@@ -273,25 +273,46 @@ app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).AllowAnonymous().RequireRateLimiting("public-submit");
 
-app.MapGet("/api/public/submissions/track/{code}", async (string code, IFormService svc) =>
+app.MapGet("/api/public/submissions/track/{code}", async (string code, string? trackingToken, string? token, HttpContext http, IFormService svc) =>
 {
-    var r = await svc.TrackPublicSubmissionAsync(code);
-    return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ há»“ sÆ¡." }) : Results.Ok(r);
-}).AllowAnonymous();
-
-app.MapPost("/api/public/submissions/{code}/resubmit", async (string code, ResubmitDto dto, IFormService svc) =>
-{
+    var resolvedToken = !string.IsNullOrWhiteSpace(trackingToken)
+        ? trackingToken
+        : !string.IsNullOrWhiteSpace(token)
+            ? token
+            : http.Request.Headers["X-Tracking-Token"].FirstOrDefault();
     try
     {
-        var r = await svc.ResubmitPublicSubmissionAsync(code, dto.Data ?? new(), dto.Note);
+        var r = await svc.TrackPublicSubmissionAsync(code, resolvedToken);
         return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ há»“ sÆ¡." }) : Results.Ok(r);
     }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status403Forbidden); }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
+}).AllowAnonymous();
+
+app.MapPost("/api/public/submissions/{code}/resubmit", async (string code, ResubmitDto dto, string? trackingToken, string? token, HttpContext http, IFormService svc) =>
+{
+    var resolvedToken = !string.IsNullOrWhiteSpace(dto.TrackingToken)
+        ? dto.TrackingToken
+        : !string.IsNullOrWhiteSpace(trackingToken)
+            ? trackingToken
+            : !string.IsNullOrWhiteSpace(token)
+                ? token
+                : http.Request.Headers["X-Tracking-Token"].FirstOrDefault();
+    try
+    {
+        var r = await svc.ResubmitPublicSubmissionAsync(code, dto.Data ?? new(), dto.Note, resolvedToken);
+        return r is null ? Results.NotFound(new { error = "KhĂ´ng tĂ¬m tháº¥y mĂ£ há»“ sÆ¡." }) : Results.Ok(r);
+    }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status403Forbidden); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).AllowAnonymous().RequireRateLimiting("public-submit");
 
 // ===== Há»“ sÆ¡ ná»™p & Luá»“ng PhĂª duyá»‡t Äa cáº¥p =====
-app.MapGet("/api/submissions", async (long? formId, string? status, string? q, int? page, int? pageSize, string? inboxFor, IFormService svc) =>
-    Results.Ok(await svc.ListSubmissionsAsync(formId, status, q, page ?? 1, pageSize ?? 50, inboxFor))).RequireAuthorization();
+app.MapGet("/api/submissions", async (long? formId, string? status, string? q, int? page, int? pageSize, string? inboxFor, ClaimsPrincipal u, IFormService svc) =>
+{
+    var roles = u.FindAll("role").Select(c => c.Value).ToArray();
+    return Results.Ok(await svc.ListSubmissionsAsync(formId, status, q, page ?? 1, pageSize ?? 50, inboxFor, ActorOf(u), roles));
+}).RequireAuthorization();
 
 app.MapGet("/api/submissions/{id:long}", async (long id, IFormService svc) =>
 {
@@ -560,7 +581,7 @@ public partial class Program { }
 
 record RegisterOrgDto(string Name);
 record ImportFormTplDto(string? TemplateNo, string? Symbol, long FromNo, long ToNo);
-record ResubmitDto(Dictionary<string, JsonElement>? Data, string? Note);
+record ResubmitDto(Dictionary<string, JsonElement>? Data, string? Note, string? TrackingToken = null);
 
 sealed class StartupSeedState
 {

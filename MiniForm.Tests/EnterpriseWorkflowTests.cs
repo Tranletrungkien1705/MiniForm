@@ -66,7 +66,14 @@ public class EnterpriseWorkflowTests
             )))!);
             var subId = sub.GetProperty("id").GetInt64();
             var subCode = sub.GetProperty("submissionCode").GetString()!;
+            var trackingToken = sub.GetProperty("trackingToken").GetString()!;
             Assert.Equal("Level1Review", sub.GetProperty("status").GetString());
+
+            // Tracking without or with wrong token must be rejected
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.TrackPublicSubmissionAsync(subCode, null));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.TrackPublicSubmissionAsync(subCode, "WRONGTOKEN00"));
+            var tracked = ToJson((await svc.TrackPublicSubmissionAsync(subCode, trackingToken))!);
+            Assert.Equal(subCode, tracked.GetProperty("submissionCode").GetString());
 
             // Anti-self-approval (Maker == Checker) must throw
             await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -81,12 +88,17 @@ public class EnterpriseWorkflowTests
             var ret = ToJson((await svc.ActSubmissionAsync(subId, new SubmissionActionDto("ReturnForRevision", "Bổ sung ảnh chụp hóa đơn"), "ketoan@vinacore.vn"))!);
             Assert.Equal("ReturnedForRevision", ret.GetProperty("status").GetString());
 
-            // Public Resubmit -> resumes Level2Review
+            // Public Resubmit without valid token must fail; with valid token resumes Level2Review
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.ResubmitPublicSubmissionAsync(subCode, new Dictionary<string, JsonElement>
+            {
+                ["amount"] = JsonSerializer.SerializeToElement(5000000),
+                ["invoice"] = JsonSerializer.SerializeToElement("HD-001-SIGNED")
+            }, "Đã bổ sung", "INVALIDTOKEN"));
             var resub = ToJson((await svc.ResubmitPublicSubmissionAsync(subCode, new Dictionary<string, JsonElement>
             {
                 ["amount"] = JsonSerializer.SerializeToElement(5000000),
                 ["invoice"] = JsonSerializer.SerializeToElement("HD-001-SIGNED")
-            }, "Đã bổ sung"))!);
+            }, "Đã bổ sung", trackingToken))!);
             Assert.Equal("Level2Review", resub.GetProperty("status").GetString());
 
             // Step 2 Approve -> Approved
@@ -228,7 +240,12 @@ public class EnterpriseWorkflowTests
 
             var subId = subRes.GetProperty("id").GetInt64();
             var subCode = subRes.GetProperty("submissionCode").GetString()!;
+            var trackingToken = subRes.GetProperty("trackingToken").GetString()!;
             Assert.Equal("Level1Review", subRes.GetProperty("status").GetString());
+
+            // Verify BI report inclusive 'to' date (from == to == today at 00:00:00) includes today's submission
+            var biToday = ToJson(await biSvc.GetBiReportAsync(DateTime.Today, DateTime.Today));
+            Assert.True(biToday.GetProperty("kpis").GetProperty("totalSubmissions").GetInt32() >= 1);
 
             var task1 = await db.ApprovalTasks.FirstAsync(t => t.SubmissionId == subId && t.StepNo == 1);
             Assert.Equal("backup.approver@vinacore.vn", task1.AssignedTo);
@@ -241,7 +258,15 @@ public class EnterpriseWorkflowTests
                 ["budgetLimit"] = JsonSerializer.SerializeToElement(120_000_000m),
                 ["amount"] = JsonSerializer.SerializeToElement(92_000_000m),
                 ["items"] = JsonSerializer.SerializeToElement(new[] { new { item = "Thiết bị mạng (đã chiết khấu)", cost = 92_000_000 } })
-            }, "Cập nhật giá sau thương thảo");
+            }, "Cập nhật giá sau thương thảo", trackingToken);
+
+            // Disabling AllowPublicTracking blocks tracking even with valid token
+            var formEntity = await db.DynamicForms.FirstAsync(x => x.PublicSlug == slug);
+            formEntity.AllowPublicTracking = false;
+            await db.SaveChangesAsync();
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => svc.TrackPublicSubmissionAsync(subCode, trackingToken));
+            formEntity.AllowPublicTracking = true;
+            await db.SaveChangesAsync();
 
             var revs = ToJson((await svc.GetSubmissionRevisionsAsync(subId))!);
             Assert.Equal(2, revs.GetProperty("items").GetArrayLength());
