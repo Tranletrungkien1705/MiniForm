@@ -322,7 +322,13 @@ export default function PublicFormPage({ standalone = false, notify }) {
             {tracked.status === 'ReturnedForRevision' && (
               <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
                 <strong style={{ display: 'block', marginBottom: 8 }}>Bổ sung lại thông tin &amp; Gửi duyệt tiếp</strong>
-                <DynamicFormRenderer fields={tracked.fields || []} values={resubmitVals} onChange={setResubmitVals} />
+                <DynamicFormRenderer
+                  fields={tracked.fields || []}
+                  validationRules={tracked.validationRules || []}
+                  values={resubmitVals}
+                  onChange={setResubmitVals}
+                  lookups={tracked.lookups || {}}
+                />
                 <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={handleResubmit}>
                   <Send size={14} /> Nộp bổ sung ngay
                 </button>

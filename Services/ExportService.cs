@@ -440,21 +440,20 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
     }
 
     private static bool IsActivePendingStatus(string status) =>
-        status is "Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated" or "ReturnedForRevision";
+        FormService.IsActivePending(status);
 
     private static string StatusLabelShort(string status) => status switch
     {
         "Draft" => "Nháp (Draft)",
         "Submitted" => "Đã nộp",
         "Pending" => "Chờ duyệt",
-        "Level1Review" => "Duyệt Cấp 1",
-        "Level2Review" => "Duyệt Cấp 2",
         "ReturnedForRevision" => "Trả bổ sung",
         "Escalated" => "Leo thang SLA",
         "Approved" => "Đã duyệt",
         "Rejected" => "Từ chối",
         "Withdrawn" => "Đã rút",
         "Voided" => "Đã thu hồi",
+        _ when FormService.IsLevelReviewStatus(status) => $"Duyệt Cấp {status[5..^6]}",
         _ => status
     };
 

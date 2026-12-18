@@ -188,8 +188,8 @@ public sealed class ListMyPendingApprovalsTool(IServiceScopeFactory scopeFactory
 
             var pendingSubs = await db.FormSubmissions.AsNoTracking()
                 .Where(s => s.OrgId == orgId &&
-                    (s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Level1Review" ||
-                     s.Status == "Level2Review" || s.Status == "Escalated" || s.Status == "ReturnedForRevision"))
+                    (s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Escalated" ||
+                     s.Status == "ReturnedForRevision" || (s.Status.StartsWith("Level") && s.Status.EndsWith("Review"))))
                 .OrderByDescending(s => s.Status == "Escalated")
                 .ThenBy(s => s.DueAt ?? DateTime.MaxValue)
                 .ThenByDescending(s => s.Id)
@@ -384,7 +384,7 @@ public sealed class ApproveOrReturnSubmissionDraftTool(IServiceScopeFactory scop
             var sub = !string.IsNullOrWhiteSpace(subCode)
                 ? await db.FormSubmissions.FirstOrDefaultAsync(s => s.OrgId == orgId && s.SubmissionCode.ToUpper() == subCode.ToUpper(), ct)
                 : await db.FormSubmissions
-                    .Where(s => s.OrgId == orgId && (s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Level1Review" || s.Status == "Level2Review" || s.Status == "Escalated"))
+                    .Where(s => s.OrgId == orgId && (s.Status == "Pending" || s.Status == "Submitted" || s.Status == "Escalated" || (s.Status.StartsWith("Level") && s.Status.EndsWith("Review"))))
                     .OrderBy(s => s.Id)
                     .FirstOrDefaultAsync(ct);
 

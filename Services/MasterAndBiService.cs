@@ -667,7 +667,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 category = f.Category,
                 total = fs.Count,
                 approved = fs.Count(s => s.Status == "Approved"),
-                pending = fs.Count(s => s.Status is "Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated" or "ReturnedForRevision"),
+                pending = fs.Count(s => FormService.IsActivePending(s.Status)),
                 rejected = fs.Count(s => s.Status == "Rejected")
             };
         }).OrderByDescending(x => x.total).ToList();
@@ -683,11 +683,11 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
 
         int slaCompliantCount = completed.Count(s => !s.DueAt.HasValue || s.ReviewedAt!.Value <= s.DueAt.Value);
         double slaComplianceRate = completed.Count > 0 ? Math.Round(slaCompliantCount * 100.0 / completed.Count, 1) : 100.0;
-        int breachedActive = subs.Count(s => s.Status == "Escalated" || ((s.Status is "Pending" or "Submitted" or "Level1Review" or "Level2Review") && s.DueAt.HasValue && DateTime.Now > s.DueAt.Value));
+        int breachedActive = subs.Count(s => s.Status == "Escalated" || (FormService.IsReviewableStatus(s.Status) && s.DueAt.HasValue && DateTime.Now > s.DueAt.Value));
         double slaBreachRate = subs.Count > 0 ? Math.Round(breachedActive * 100.0 / subs.Count, 1) : 0;
 
         // Aging buckets for active/overdue backlog
-        var activeSubs = subs.Where(s => s.Status is "Pending" or "Submitted" or "Level1Review" or "Level2Review" or "Escalated" or "ReturnedForRevision").ToList();
+        var activeSubs = subs.Where(s => FormService.IsActivePending(s.Status)).ToList();
         var now = DateTime.Now;
         var agingBuckets = new[]
         {
@@ -741,7 +741,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
                 var list = g.ToList();
                 var comp = list.Where(s => s.Status is "Approved" or "Rejected" && s.ReviewedAt.HasValue).ToList();
                 int okCnt = comp.Count(s => !s.DueAt.HasValue || s.ReviewedAt!.Value <= s.DueAt.Value);
-                int breach = list.Count(s => s.Status == "Escalated" || ((s.Status is "Pending" or "Submitted" or "Level1Review" or "Level2Review") && s.DueAt.HasValue && now > s.DueAt.Value));
+                int breach = list.Count(s => s.Status == "Escalated" || (FormService.IsReviewableStatus(s.Status) && s.DueAt.HasValue && now > s.DueAt.Value));
                 return new
                 {
                     category = g.Key,

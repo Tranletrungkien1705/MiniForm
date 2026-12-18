@@ -64,7 +64,7 @@ export default function SubmissionDetailPage({ notify }) {
     load();
   }, [id]);
 
-  const canReview = detail && ['Pending', 'Submitted', 'Level1Review', 'Level2Review', 'Level3Review', 'Escalated'].includes(detail.status);
+  const canReview = detail && (['Pending', 'Submitted', 'Escalated'].includes(detail.status) || /^Level\d+Review$/.test(detail.status || ''));
 
   const toggleReturnField = (fieldName) => {
     setSelectedReturnFields((prev) =>
