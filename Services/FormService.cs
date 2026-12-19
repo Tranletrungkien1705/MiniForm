@@ -1641,9 +1641,10 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 return string.IsNullOrWhiteSpace(text) ? null : text;
             }
         }
-        catch
+        catch (JsonException ex)
         {
-            // ignore malformed detail JSON
+            Console.Error.WriteLine($"[MiniForm] FormService.ExtractAuditNote malformed detail JSON: {ex.Message}");
+            return null;
         }
         return null;
     }
