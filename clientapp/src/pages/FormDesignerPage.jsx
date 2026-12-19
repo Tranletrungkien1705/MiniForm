@@ -122,6 +122,7 @@ export default function FormDesignerPage({ notify }) {
   const [publicSlug, setPublicSlug] = useState('');
   const [defaultWorkflowId, setDefaultWorkflowId] = useState('');
   const [orgUnitId, setOrgUnitId] = useState('');
+  const [categoryId, setCategoryId] = useState(null);
   const [requirePiiConsent, setRequirePiiConsent] = useState(true);
   const [changeSummary, setChangeSummary] = useState('');
   const [fields, setFields] = useState(createDefaultFields);
@@ -155,6 +156,7 @@ export default function FormDesignerPage({ notify }) {
       setPublicSlug('');
       setDefaultWorkflowId('');
       setOrgUnitId('');
+      setCategoryId(null);
       setRequirePiiConsent(true);
       setChangeSummary('');
       setFields(createDefaultFields());
@@ -174,6 +176,7 @@ export default function FormDesignerPage({ notify }) {
         setPublicSlug(f.publicSlug || '');
         setDefaultWorkflowId(f.defaultWorkflowId ? String(f.defaultWorkflowId) : '');
         setOrgUnitId(f.orgUnitId ? String(f.orgUnitId) : '');
+        setCategoryId(f.categoryId ?? null);
         setRequirePiiConsent(f.requirePiiConsent ?? true);
         setChangeSummary('');
         setFields((f.fields || []).map(toBuilderField));
@@ -231,6 +234,7 @@ export default function FormDesignerPage({ notify }) {
             title,
             description,
             category,
+            categoryId,
             fields: apiFields,
             orgUnitId: orgUnitId ? Number(orgUnitId) : null,
             defaultWorkflowId: defaultWorkflowId ? Number(defaultWorkflowId) : null,

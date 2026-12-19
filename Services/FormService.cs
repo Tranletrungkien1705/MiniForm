@@ -524,9 +524,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (!string.IsNullOrWhiteSpace(dto.Title)) f.Title = dto.Title.Trim();
         if (dto.Description != null) f.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         if (!string.IsNullOrWhiteSpace(dto.Category)) f.Category = dto.Category.Trim();
-        if (dto.CategoryId.HasValue) f.CategoryId = dto.CategoryId;
-        if (dto.OrgUnitId.HasValue) f.OrgUnitId = dto.OrgUnitId;
-        if (dto.DefaultWorkflowId.HasValue) f.DefaultWorkflowId = dto.DefaultWorkflowId;
+        f.CategoryId = dto.CategoryId;
+        f.OrgUnitId = dto.OrgUnitId;
+        f.DefaultWorkflowId = dto.DefaultWorkflowId;
         if (dto.RequireAuthSubmit.HasValue) f.RequireAuthSubmit = dto.RequireAuthSubmit.Value;
         if (dto.RequirePiiConsent.HasValue) f.RequirePiiConsent = dto.RequirePiiConsent.Value;
         if (dto.ValidationRules != null) f.ValidationRulesJson = JsonSerializer.Serialize(dto.ValidationRules, JsonOpts);
@@ -573,7 +573,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
         f.UpdatedAt = DateTime.Now;
         await db.SaveChangesAsync();
-        return new { f.Id, f.Code, f.Title, f.Category, f.DefaultWorkflowId, f.Status, f.Version, f.ActiveVersionId, fields = ParseSchema(f.SchemaJson), validationRules = ParseValidationRules(f.ValidationRulesJson) };
+        return new { f.Id, f.Code, f.Title, f.Category, f.CategoryId, f.OrgUnitId, f.DefaultWorkflowId, f.Status, f.Version, f.ActiveVersionId, fields = ParseSchema(f.SchemaJson), validationRules = ParseValidationRules(f.ValidationRulesJson) };
     }
 
     public async Task<object?> PublishFormAsync(long id, string? actor = null)
@@ -1063,7 +1063,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             fields,
             validationRules,
             lookups,
-            data = s.Status == "ReturnedForRevision" ? ParseData(s.DataJson) : new Dictionary<string, object?>(),
+            data = s.Status is "ReturnedForRevision" or "Draft" ? ParseData(s.DataJson) : new Dictionary<string, object?>(),
             tasks
         };
     }
@@ -1273,7 +1273,23 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 ? Array.Empty<string>()
                 : (JsonSerializer.Deserialize<string[]>(s.ReturnedFieldsJson, JsonOpts) ?? Array.Empty<string>()),
             tasks,
-            auditTrail = audits,
+            auditTrail = audits.Select(a => new
+            {
+                a.Id,
+                a.OrgId,
+                a.SubmissionId,
+                a.Action,
+                a.FromStatus,
+                a.ToStatus,
+                a.ActorEmail,
+                a.ActorRole,
+                a.DetailJson,
+                note = ExtractAuditNote(a.DetailJson),
+                a.PayloadSha256,
+                a.PrevHash,
+                a.EntryHash,
+                a.CreatedAt
+            }),
             revisions = revisions.Select(r => new
             {
                 r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy, r.ChangeNote, r.PayloadSha256, r.CreatedAt
@@ -1609,6 +1625,27 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             EntryHash = entryHash,
             CreatedAt = DateTime.Now
         });
+    }
+
+    private static string? ExtractAuditNote(string? detailJson)
+    {
+        if (string.IsNullOrWhiteSpace(detailJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(detailJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                doc.RootElement.TryGetProperty("note", out var noteEl) &&
+                noteEl.ValueKind == JsonValueKind.String)
+            {
+                var text = noteEl.GetString();
+                return string.IsNullOrWhiteSpace(text) ? null : text;
+            }
+        }
+        catch
+        {
+            // ignore malformed detail JSON
+        }
+        return null;
     }
 
     public async Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId)

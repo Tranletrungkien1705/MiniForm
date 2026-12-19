@@ -328,9 +328,11 @@ export default function PublicFormPage({ standalone = false, notify }) {
                 </div>
               ))}
             </div>
-            {tracked.status === 'ReturnedForRevision' && (
+            {['ReturnedForRevision', 'Draft'].includes(tracked.status) && (
               <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
-                <strong style={{ display: 'block', marginBottom: 8 }}>Bổ sung lại thông tin &amp; Gửi duyệt tiếp</strong>
+                <strong style={{ display: 'block', marginBottom: 8 }}>
+                  {tracked.status === 'Draft' ? 'Tiếp tục hoàn thiện bản nháp & Nộp hồ sơ' : 'Bổ sung lại thông tin & Gửi duyệt tiếp'}
+                </strong>
                 <DynamicFormRenderer
                   fields={tracked.fields || []}
                   validationRules={tracked.validationRules || []}
@@ -339,7 +341,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
                   lookups={tracked.lookups || {}}
                 />
                 <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={handleResubmit}>
-                  <Send size={14} /> Nộp bổ sung ngay
+                  <Send size={14} /> {tracked.status === 'Draft' ? 'Gửi duyệt hồ sơ nháp' : 'Nộp bổ sung ngay'}
                 </button>
               </div>
             )}
