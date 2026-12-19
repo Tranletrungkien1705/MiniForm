@@ -253,6 +253,7 @@ export default function FormDesignerPage({ notify }) {
             title,
             description,
             category,
+            categoryId,
             publicSlug: publicSlug || null,
             fields: apiFields,
             orgUnitId: orgUnitId ? Number(orgUnitId) : null,
@@ -333,7 +334,15 @@ export default function FormDesignerPage({ notify }) {
             </div>
             <div className="field-group">
               <label>Nhóm biểu mẫu</label>
-              <select value={category} onChange={(e) => setCategory(e.target.value)}>
+              <select
+                value={category}
+                onChange={(e) => {
+                  const nextCategory = e.target.value;
+                  setCategory(nextCategory);
+                  const matched = categories.find((c) => c.name === nextCategory);
+                  setCategoryId(matched?.id ?? null);
+                }}
+              >
                 <option value="Nghiệp vụ">Nghiệp vụ</option>
                 {categories.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
               </select>

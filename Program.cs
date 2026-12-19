@@ -183,8 +183,12 @@ app.MapPost("/api/forms", async (CreateDynamicFormDto dto, ClaimsPrincipal u, IF
 }).RequireAuthorization();
 app.MapPut("/api/forms/{id:long}", async (long id, UpdateDynamicFormDto dto, ClaimsPrincipal u, IFormService svc) =>
 {
-    var f = await svc.UpdateFormAsync(id, dto, ActorOf(u));
-    return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
+    try
+    {
+        var f = await svc.UpdateFormAsync(id, dto, ActorOf(u));
+        return f is null ? Results.NotFound(new { error = "KhĂ´ng tháº¥y biá»ƒu máº«u." }) : Results.Ok(f);
+    }
+    catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).RequireAuthorization();
 app.MapPost("/api/forms/{id:long}/publish", async (long id, ClaimsPrincipal u, IFormService svc) =>
 {
@@ -263,13 +267,14 @@ app.MapGet("/api/public/forms/{slug}", async (string slug, IFormService svc) =>
     return f is null ? Results.NotFound(new { error = "Biá»ƒu máº«u khĂ´ng tá»“n táº¡i hoáº·c chÆ°a phĂ¡t hĂ nh." }) : Results.Ok(f);
 }).AllowAnonymous();
 
-app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto dto, IFormService svc) =>
+app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto dto, ClaimsPrincipal user, IFormService svc) =>
 {
     try
     {
-        var r = await svc.SubmitPublicFormAsync(slug, dto);
+        var r = await svc.SubmitPublicFormAsync(slug, dto, user);
         return r is null ? Results.NotFound(new { error = "Biá»ƒu máº«u khĂ´ng tá»“n táº¡i hoáº·c chÆ°a phĂ¡t hĂ nh." }) : Results.Ok(r);
     }
+    catch (UnauthorizedAccessException ex) { return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status401Unauthorized); }
     catch (InvalidOperationException ex) { return Results.BadRequest(new { error = ex.Message }); }
 }).AllowAnonymous().RequireRateLimiting("public-submit");
 

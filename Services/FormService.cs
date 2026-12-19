@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -90,7 +91,7 @@ public interface IFormService
     Task<object?> SuspendFormAsync(long id);
     Task<object?> ArchiveFormAsync(long id);
     Task<object?> GetPublicFormAsync(string slug);
-    Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto);
+    Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto, ClaimsPrincipal? user = null);
     Task<object?> TrackPublicSubmissionAsync(string code, string? trackingToken);
     Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note, string? trackingToken);
     Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null, string? currentActor = null, IEnumerable<string>? currentRoles = null);
@@ -450,6 +451,23 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             f.Columns
         )).ToList();
 
+    private static void ValidateFieldPatterns(IEnumerable<FormFieldDef> fields)
+    {
+        foreach (var field in fields)
+        {
+            if (string.IsNullOrWhiteSpace(field.Pattern)) continue;
+            try
+            {
+                _ = new Regex(field.Pattern, RegexOptions.None, TimeSpan.FromMilliseconds(100));
+            }
+            catch (ArgumentException ex)
+            {
+                var label = string.IsNullOrWhiteSpace(field.Label) ? field.Name : field.Label;
+                throw new InvalidOperationException($"Biểu thức regex của trường '{label}' không hợp lệ: {ex.Message}");
+            }
+        }
+    }
+
     public async Task<object> CreateFormAsync(CreateDynamicFormDto dto, string? actor = null)
     {
         if (string.IsNullOrWhiteSpace(dto.Code) || string.IsNullOrWhiteSpace(dto.Title))
@@ -469,6 +487,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             slug = $"{baseSlug}-{++n}";
 
         var cleanFields = NormalizeFields(dto.Fields);
+        ValidateFieldPatterns(cleanFields);
         var schemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts);
         var valRulesJson = dto.ValidationRules != null ? JsonSerializer.Serialize(dto.ValidationRules, JsonOpts) : "[]";
         var creator = string.IsNullOrWhiteSpace(actor) ? "admin" : actor.Trim();
@@ -534,6 +553,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         if (dto.Fields != null && dto.Fields.Count > 0)
         {
             var cleanFields = NormalizeFields(dto.Fields);
+            ValidateFieldPatterns(cleanFields);
             f.SchemaJson = JsonSerializer.Serialize(cleanFields, JsonOpts);
         }
 
@@ -730,6 +750,10 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                             ? $"Trường '{field.Label}' không đúng định dạng quy định."
                             : field.ErrorMessage);
                 }
+                catch (ArgumentException ex)
+                {
+                    throw new InvalidOperationException($"Biểu thức regex của trường '{field.Label}' không hợp lệ: {ex.Message}");
+                }
                 catch (RegexMatchTimeoutException ex)
                 {
                     Console.Error.WriteLine($"[MiniForm] FormService.ValidatePayload regex timeout for field '{field.Name}': {ex.Message}");
@@ -902,11 +926,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         }
     }
 
-    public async Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto)
+    public async Task<object?> SubmitPublicFormAsync(string slug, SubmitFormDto dto, ClaimsPrincipal? user = null)
     {
         slug = (slug ?? "").Trim().ToLowerInvariant();
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.PublicSlug == slug && x.Status == "Published");
         if (f is null) return null;
+        if (f.RequireAuthSubmit && user?.Identity?.IsAuthenticated != true)
+            throw new UnauthorizedAccessException("Biểu mẫu này yêu cầu đăng nhập trước khi nộp hồ sơ.");
         if (string.IsNullOrWhiteSpace(dto.SubmitterName))
             throw new InvalidOperationException("Cần nhập Họ và tên người nộp hồ sơ.");
         if (f.RequirePiiConsent && !dto.ConsentAccepted)
