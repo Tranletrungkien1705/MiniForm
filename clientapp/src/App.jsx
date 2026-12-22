@@ -149,10 +149,14 @@ function AppShell() {
     }
   };
 
-  const handleSwitchOrg = async (apiKey) => {
-    if (!apiKey) return;
-    document.cookie = `org_key=${encodeURIComponent(apiKey)}; path=/; max-age=2592000; SameSite=Lax`;
-    window.location.reload();
+  const handleSwitchOrg = async (orgId) => {
+    if (!orgId) return;
+    try {
+      await apiFetch(`/api/orgs/${orgId}/switch`, { method: 'POST' });
+      window.location.reload();
+    } catch (err) {
+      notify(false, err.message);
+    }
   };
 
   return (

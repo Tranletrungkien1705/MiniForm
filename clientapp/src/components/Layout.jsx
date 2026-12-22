@@ -203,12 +203,12 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
                 <span className="muted">Tổ chức:</span>
                 <select
-                  value={currentOrg?.apiKey || ''}
+                  value={currentOrg?.id || ''}
                   onChange={(e) => onSwitchOrg?.(e.target.value)}
                   style={{ padding: '4px 8px', fontSize: 12 }}
                 >
                   {orgs.map((o) => (
-                    <option key={o.id} value={o.apiKey}>{o.name} ({o.orgCode || 'ORG'})</option>
+                    <option key={o.id} value={o.id}>{o.name} ({o.orgCode || 'ORG'})</option>
                   ))}
                 </select>
               </label>

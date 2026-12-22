@@ -111,6 +111,20 @@ app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
 app.UseAuthorization();
 
+// Tạo, sửa, xóa, chuyển tổ chức và đổi khóa API chỉ dành cho quản trị viên.
+app.Use(async (ctx, next) =>
+{
+    if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method) && !HttpMethods.IsOptions(ctx.Request.Method)
+        && (ctx.Request.Path.StartsWithSegments("/api/orgs") || ctx.Request.Path.StartsWithSegments("/api/v1/orgs"))
+        && !ctx.User.Claims.Any(c => (c.Type is "role" or ClaimTypes.Role) && (c.Value.ToUpperInvariant() is "ADMIN" or "SUPERADMIN" or "SYSTEMTENANTADMIN")))
+    {
+        ctx.Response.StatusCode = ctx.User.Identities.Any(i => i.IsAuthenticated) ? StatusCodes.Status403Forbidden : StatusCodes.Status401Unauthorized;
+        await ctx.Response.WriteAsJsonAsync(new { error = "Chỉ quản trị viên được quản lý tổ chức." });
+        return;
+    }
+    await next();
+});
+
 static string ActorOf(ClaimsPrincipal u) =>
     u.FindFirst("email")?.Value ?? u.Identity?.Name ?? u.FindFirst("sub")?.Value ?? "admin";
 
@@ -358,9 +372,20 @@ app.MapPost("/api/v1/workflows/sla-sweep", async (ClaimsPrincipal u, IFormServic
 app.MapGet("/api/orgs", async (AppDbContext db, ITenantContext tc) =>
 {
     var orgs = await db.Orgs.AsNoTracking().OrderBy(o => o.CreatedAt)
-        .Select(o => new { o.Id, o.OrgCode, o.Name, o.TaxCode, o.PlanTier, o.MonthlySubQuota, o.IsActive, o.ApiKey, o.CreatedAt, current = o.Id == tc.OrgId })
+        .Select(o => new { o.Id, o.OrgCode, o.Name, o.TaxCode, o.PlanTier, o.MonthlySubQuota, o.IsActive, o.CreatedAt, current = o.Id == tc.OrgId })
         .ToListAsync();
     return Results.Ok(new { currentOrgId = tc.OrgId, items = orgs });
+}).RequireAuthorization();
+
+app.MapPost("/api/orgs/{id:guid}/switch", async (Guid id, AppDbContext db, HttpContext ctx) =>
+{
+    var org = await db.Orgs.AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
+    if (org is null) return Results.NotFound(new { error = "Không tìm thấy tổ chức." });
+    ctx.Response.Cookies.Append(TenantContext.CookieName, org.ApiKey, new CookieOptions
+    {
+        HttpOnly = true, IsEssential = true, SameSite = SameSiteMode.Lax, Secure = ctx.Request.IsHttps, Path = "/", MaxAge = TimeSpan.FromDays(30)
+    });
+    return Results.Ok(new { orgId = org.Id, name = org.Name });
 }).RequireAuthorization();
 
 app.MapPost("/api/orgs/register", async (RegisterOrgDto dto, AppDbContext db) =>

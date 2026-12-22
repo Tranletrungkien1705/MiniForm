@@ -52,6 +52,16 @@ public sealed class DomainWorkflowE2ETests : IClassFixture<FormPlatformWebFactor
     public async Task FormLifecycle_CreatePublishSubmitValidateApprove_AndExportXlsxPdf_EndToEnd()
     {
         using var guestClient = _factory.CreateClient();
+        // Nhân viên thường không thấy khóa API và không chuyển/tạo được tổ chức
+        using var staffClient = _factory.CreateRoleClient("Hành chính");
+        var staffOrgs = await staffClient.GetStringAsync("/api/orgs");
+        Assert.DoesNotContain("apiKey", staffOrgs);
+        var orgId = JsonDocument.Parse(staffOrgs).RootElement.GetProperty("items")[0].GetProperty("id").GetGuid();
+        Assert.Equal(HttpStatusCode.Forbidden, (await staffClient.PostAsync($"/api/orgs/{orgId}/switch", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staffClient.PostAsJsonAsync("/api/orgs/register", new { name = "X" })).StatusCode);
+        using var tenantAdmin = _factory.CreateRoleClient("Admin");
+        Assert.Equal(HttpStatusCode.OK, (await tenantAdmin.PostAsync($"/api/orgs/{orgId}/switch", null)).StatusCode);
+
         using var adminClient = _factory.CreateRoleClient("SystemTenantAdmin", "Quản lý duyệt");
 
         // 1. Form Schema Creation (with conditional RequiredWhen, Min/Max & cross-field rule)
