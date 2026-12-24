@@ -560,6 +560,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     {
         if (string.IsNullOrWhiteSpace(dto.EndpointCode) || string.IsNullOrWhiteSpace(dto.TargetUrl))
             throw new InvalidOperationException("Cần nhập Mã Webhook và Target URL.");
+        if (await WebhookUrlRules.RejectReasonAsync(dto.TargetUrl) is { } reject) throw new InvalidOperationException(reject);
         var code = dto.EndpointCode.Trim().ToUpperInvariant();
         WebhookEndpoint? entity = id.HasValue ? await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
         if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");

@@ -182,17 +182,24 @@ app.MapGet("/api/whoami", (ClaimsPrincipal u) => Results.Ok(new
     roles = u.FindAll("role").Select(c => c.Value)
 })).RequireAuthorization();
 
-// Phân quyền, hạn mức, quy trình và SLA quyết định ai phải duyệt: nhân viên thường chỉ được xem.
+// Phân quyền, hạn mức, quy trình và SLA quyết định ai phải duyệt; danh mục và đơn vị dùng chung cả tổ chức: nhân viên thường chỉ được xem.
+// Webhook đẩy dữ liệu hồ sơ ra ngoài nên chỉ quản trị viên được sửa.
+string[] managerMasters = ["member-roles", "authority-matrix", "workflows", "sla-policies", "categories", "org-units", "lookups"];
 app.Use(async (ctx, next) =>
 {
-    if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method) && !HttpMethods.IsOptions(ctx.Request.Method)
-        && (ctx.Request.Path.StartsWithSegments("/api/v1/masters/member-roles") || ctx.Request.Path.StartsWithSegments("/api/v1/masters/authority-matrix")
-            || ctx.Request.Path.StartsWithSegments("/api/v1/masters/workflows") || ctx.Request.Path.StartsWithSegments("/api/v1/masters/sla-policies"))
-        && ctx.User.Identity?.IsAuthenticated == true && !AccessRules.CanApproveAny(AccessRules.RolesOf(ctx.User)))
+    if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method) && !HttpMethods.IsOptions(ctx.Request.Method) && ctx.User.Identity?.IsAuthenticated == true)
     {
-        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
-        await ctx.Response.WriteAsJsonAsync(new { error = "Chỉ quản lý hoặc quản trị viên được sửa phân quyền, hạn mức, quy trình duyệt và thời hạn xử lý." });
-        return;
+        var error = ctx.Request.Path.StartsWithSegments("/api/v1/masters/webhooks") && !AccessRules.IsAdmin(ctx.User)
+            ? "Chỉ quản trị viên được sửa webhook."
+            : managerMasters.Any(m => ctx.Request.Path.StartsWithSegments("/api/v1/masters/" + m)) && !AccessRules.CanApproveAny(AccessRules.RolesOf(ctx.User))
+                ? "Chỉ quản lý hoặc quản trị viên được sửa phân quyền, hạn mức, quy trình duyệt, thời hạn xử lý, danh mục và đơn vị."
+                : null;
+        if (error is not null)
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new { error });
+            return;
+        }
     }
     await next();
 });

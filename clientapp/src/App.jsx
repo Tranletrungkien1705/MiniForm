@@ -214,13 +214,13 @@ function AppShell() {
               <Route path="/submissions" element={<SubmissionsPage notify={notify} />} />
               <Route path="/submissions/:id" element={<SubmissionDetailPage notify={notify} />} />
               <Route path="/public-runner" element={<PublicFormPage notify={notify} />} />
-              <Route path="/masters/categories" element={<FormCategoriesPage notify={notify} />} />
+              <Route path="/masters/categories" element={<FormCategoriesPage notify={notify} session={session} />} />
               <Route path="/masters/templates" element={<SerialTemplatesPage notify={notify} />} />
               <Route path="/masters/workflows" element={<WorkflowsPage notify={notify} session={session} />} />
-              <Route path="/masters/org-units" element={<OrgUnitsPage notify={notify} />} />
+              <Route path="/masters/org-units" element={<OrgUnitsPage notify={notify} session={session} />} />
               <Route path="/masters/organizations" element={<OrganizationsPage notify={notify} session={session} />} />
               <Route path="/masters/sla-policies" element={<SlaPoliciesPage notify={notify} session={session} />} />
-              <Route path="/masters/lookups" element={<LookupsPage notify={notify} />} />
+              <Route path="/masters/lookups" element={<LookupsPage notify={notify} session={session} />} />
               <Route path="/masters/delegations" element={<DelegationsPage notify={notify} session={session} />} />
               <Route path="/masters/authority-matrix" element={<AuthorityMatrixPage notify={notify} session={session} />} />
               <Route path="/masters/webhooks-roles" element={<WebhooksRolesPage notify={notify} session={session} />} />

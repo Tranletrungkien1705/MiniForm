@@ -118,6 +118,52 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<FormPlatformW
     }
 
     [Fact]
+    public async Task Masters_AreManagerOnly_AndWebhooksAdminOnly()
+    {
+        using var staff = _factory.CreateRoleClient("User");
+        using var manager = _factory.CreateRoleClient("Manager");
+        using var admin = _factory.CreateRoleClient("Admin");
+        foreach (var path in new[] { "categories", "org-units", "lookups/ZZTEST/items" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync($"/api/v1/masters/{path}", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.DeleteAsync("/api/v1/masters/categories/1")).StatusCode);
+        foreach (var path in new[] { "categories", "org-units", "lookups" })
+            Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"/api/v1/masters/{path}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/masters/categories", new { code = "ZZTEST", name = "ZZTEST" })).StatusCode);
+
+        object Hook(string url) => new { endpointCode = "ZZTEST-HOOK", targetApp = "ZZTEST", targetUrl = url, subscribedEvents = "submission.approved" };
+        foreach (var c in new[] { staff, manager })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsJsonAsync("/api/v1/masters/webhooks", Hook("https://8.8.8.8/hook"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.PutAsJsonAsync("/api/v1/masters/webhooks/1", Hook("https://8.8.8.8/hook"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.DeleteAsync("/api/v1/masters/webhooks/1")).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await c.PostAsync("/api/v1/masters/webhooks/1/test", null)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/masters/webhooks", Hook("http://169.254.169.254/latest"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync("/api/v1/masters/webhooks", Hook("https://8.8.8.8/hook"))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("http://localhost:5000/x", false)]
+    [InlineData("http://127.0.0.1", false)]
+    [InlineData("http://2130706433/", false)] // 127.0.0.1 viết dạng số
+    [InlineData("http://169.254.169.254/latest", false)]
+    [InlineData("http://10.0.0.5", false)]
+    [InlineData("http://172.16.3.4", false)]
+    [InlineData("http://192.168.1.1", false)]
+    [InlineData("http://0.0.0.0", false)]
+    [InlineData("http://[::1]/", false)]
+    [InlineData("http://[::ffff:10.0.0.5]/", false)]
+    [InlineData("http://[fd00::1]/", false)]
+    [InlineData("http://minisso:8080", false)] // tên máy nội bộ
+    [InlineData("http://metadata.google.internal", false)]
+    [InlineData("ftp://8.8.8.8", false)]
+    [InlineData("khong-phai-dia-chi", false)]
+    [InlineData("https://8.8.8.8/hook", true)]
+    [InlineData("https://172.32.0.1/hook", true)]
+    public async Task WebhookAddress_MustBePublic(string url, bool ok) =>
+        Assert.Equal(ok, await MiniForm.Services.WebhookUrlRules.RejectReasonAsync(url) is null);
+
+    [Fact]
     public async Task OnlyAdmin_ChangesTheirOwnRoleAndLimit()
     {
         using var manager = _factory.CreateRoleClient("Manager");

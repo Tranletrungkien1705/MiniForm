@@ -42,7 +42,8 @@ function CrudModal({ title, onClose, onSave, saving, children }) {
   );
 }
 
-export function FormCategoriesPage({ notify }) {
+export function FormCategoriesPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -92,6 +93,7 @@ export function FormCategoriesPage({ notify }) {
         subtitle="Phân nhóm biểu mẫu theo nghiệp vụ, SLA mặc định và thời hạn lưu trữ (Retention)"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa danh mục.'}
         onCreate={() => setEditing({ code: '', name: '', colorHex: '#4f46e5', defaultSlaHours: 24, retentionDays: 1825, sortOrder: rows.length + 1, isActive: true })}
         columns={[{ label: 'Mã nhóm' }, { label: 'Tên nhóm' }, { label: 'SLA mặc định' }, { label: 'Lưu trữ' }, { label: 'Số biểu mẫu' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
@@ -104,8 +106,8 @@ export function FormCategoriesPage({ notify }) {
             <td className="tnum"><strong>{r.formsCount}</strong></td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>{' '}
-              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button>
+              {canEdit && <><button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>{' '}
+              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button></>}
             </td>
           </tr>
         )}
@@ -128,7 +130,8 @@ export function FormCategoriesPage({ notify }) {
   );
 }
 
-export function OrgUnitsPage({ notify }) {
+export function OrgUnitsPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -170,6 +173,7 @@ export function OrgUnitsPage({ notify }) {
         subtitle="Cơ cấu tổ chức, trung tâm chi phí, người quản lý và hạn mức ngân sách tháng"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa đơn vị.'}
         onCreate={() => setEditing({ unitCode: '', unitName: '', unitType: 'Department', costCenterCode: '', managerEmail: '', address: '', legalEntityName: '', taxCode: '', legalRepresentative: '', networkCode: '', monthlyBudgetLimitVnd: 100000000, isActive: true })}
         columns={[{ label: 'Mã đơn vị' }, { label: 'Tên phòng ban / Nhóm' }, { label: 'Loại' }, { label: 'Pháp nhân / MST' }, { label: 'Địa chỉ' }, { label: 'Trung tâm chi phí' }, { label: 'Email Quản lý' }, { label: 'Hạn mức tháng', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
@@ -185,7 +189,7 @@ export function OrgUnitsPage({ notify }) {
             <td className="tnum" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtVnd(r.monthlyBudgetLimitVnd)}</td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+              {canEdit && <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>}
             </td>
           </tr>
         )}
@@ -518,7 +522,8 @@ export function OrganizationsPage({ notify, session }) {
   );
 }
 
-export function LookupsPage({ notify }) {
+export function LookupsPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -559,6 +564,7 @@ export function LookupsPage({ notify }) {
         subtitle="Danh mục chuẩn hóa cho Showroom, Kho hàng, Trung tâm chi phí — liên kết động vào trường lookup_master"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa danh mục.'}
         columns={[{ label: 'Mã từ điển' }, { label: 'Tên từ điển' }, { label: 'Nguồn' }, { label: 'Các mục dữ liệu' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -574,7 +580,7 @@ export function LookupsPage({ notify }) {
               </div>
             </td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setAddingFor(r)}><Plus size={12} /> Thêm mục</button>
+              {canEdit && <button type="button" className="btn ghost xs" onClick={() => setAddingFor(r)}><Plus size={12} /> Thêm mục</button>}
             </td>
           </tr>
         )}
@@ -866,6 +872,7 @@ export function WebhooksRolesPage({ notify, session }) {
           subtitle="Đẩy sự kiện submission.approved, submission.voided sang MiniHR, QinvoiceLite, DropshipOpsVN"
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={hookTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          lockReason={isAdmin(session) ? '' : 'Chỉ xem. Quản trị viên được sửa webhook.'}
           onCreate={() => setEditingHook({ endpointCode: '', targetApp: 'MiniHR', targetUrl: '', subscribedEvents: 'submission.approved,submission.voided', timeoutMs: 5000, isActive: true })}
           columns={[{ label: 'Mã Endpoint' }, { label: 'Ứng dụng đích' }, { label: 'Target URL & Sự kiện' }, { label: 'Tỷ lệ thành công' }, { label: 'Lần gọi cuối' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
           rows={hooks}
@@ -878,10 +885,10 @@ export function WebhooksRolesPage({ notify, session }) {
               <td className="muted tnum" style={{ fontSize: 12 }}>{fmtDate(r.lastTriggeredAt)}</td>
               <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
               <td style={{ textAlign: 'right' }}>
-                <div style={{ display: 'inline-flex', gap: 5 }}>
+                {isAdmin(session) && <div style={{ display: 'inline-flex', gap: 5 }}>
                   <button type="button" className="btn ghost xs" onClick={() => pingHook(r.id)}>Ping thử</button>
                   <button type="button" className="btn ghost xs" onClick={() => setEditingHook({ ...r })}><Edit3 size={12} /> Sửa</button>
-                </div>
+                </div>}
               </td>
             </tr>
           )}
