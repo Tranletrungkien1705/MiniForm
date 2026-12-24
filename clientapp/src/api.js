@@ -105,3 +105,9 @@ export function fmtVnd(val) {
   if (Number.isNaN(n)) return String(val);
   return n.toLocaleString('vi-VN') + ' ₫';
 }
+
+const hasRole = (session, allowed) => (session?.roles || []).some((r) => allowed.includes(String(r).toLowerCase()));
+/** Khớp AccessRules ở máy chủ: máy chủ vẫn là nơi chặn thật, đây chỉ để không hiện nút bấm rồi mới báo lỗi. */
+export const isAdmin = (session) => hasRole(session, ['admin', 'superadmin', 'systemtenantadmin']);
+export const isManager = (session) => isAdmin(session) || hasRole(session, ['manager', 'director']);
+export const isMe = (session, email) => String(email || '').toLowerCase() === String(session?.email || '').toLowerCase();

@@ -93,6 +93,63 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<FormPlatformW
     }
 
     [Fact]
+    public async Task Staff_CannotRaiseOwnApprovalPower()
+    {
+        using var staff = _factory.CreateRoleClient("User");
+        using var manager = _factory.CreateRoleClient("Manager");
+        var role = new { userEmail = "zztest.role@vinacore.vn", displayName = "ZZTEST", roleName = "FinanceController", maxApprovalLimitVnd = 9_000_000_000m };
+        object Del(string from) => new { delegationCode = "ZZTEST-" + from[..3], delegatorEmail = from, delegateeEmail = "zztest.nhan@vinacore.vn", scope = "All", maxLimitVnd = 0m, validFrom = DateTime.Now, validTo = DateTime.Now.AddDays(1) };
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync("/api/v1/masters/member-roles", role)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync("/api/v1/masters/authority-matrix/1", new { })).StatusCode);
+        foreach (var path in new[] { "workflows", "sla-policies" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsJsonAsync($"/api/v1/masters/{path}", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync($"/api/v1/masters/{path}/1", new { })).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await staff.DeleteAsync($"/api/v1/masters/{path}/1")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"/api/v1/masters/{path}")).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/masters/sla-policies", new { policyCode = "ZZTEST-SLA", name = "ZZTEST", priority = "Low", targetResponseHours = 4, targetApprovalHours = 24, warnAtPercent = 75, escalateAtPercent = 100, escalateToRole = "Manager", autoActionOnBreach = "Escalate", isActive = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync($"/api/v1/masters/organizations/{Guid.NewGuid()}", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PostAsJsonAsync("/api/v1/masters/delegations", Del("giamdoc@vinacore.vn"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.PostAsJsonAsync("/api/v1/masters/delegations", Del("operator@miniform.local"))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/masters/member-roles", role)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PostAsJsonAsync("/api/v1/masters/delegations", Del("giamdoc@vinacore.vn"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task OnlyAdmin_ChangesTheirOwnRoleAndLimit()
+    {
+        using var manager = _factory.CreateRoleClient("Manager");
+        using var admin = _factory.CreateRoleClient("Admin");
+        object Row(string email, decimal limit) => new { userEmail = email, displayName = "ZZTEST", roleName = "DepartmentApprover", maxApprovalLimitVnd = limit };
+        const string me = "operator@miniform.local", url = "/api/v1/masters/member-roles";
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PostAsJsonAsync(url, Row(me, 1))).StatusCode);
+        var made = await admin.PostAsJsonAsync(url, Row(me, 1_000_000m));
+        Assert.Equal(HttpStatusCode.OK, made.StatusCode);
+        var id = (await made.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PutAsJsonAsync($"{url}/{id}", Row(me.ToUpperInvariant(), 9_000_000_000m))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.PutAsJsonAsync($"{url}/{id}", Row("zztest.khac@vinacore.vn", 1))).StatusCode); // đổi email dòng của mình
+        Assert.Equal(HttpStatusCode.BadRequest, (await manager.DeleteAsync($"{url}/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync($"{url}/{id}", Row(me, 2_000_000m))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Staff_EditsForm_ButNotItsApprovalWorkflow()
+    {
+        using var staff = _factory.CreateRoleClient("User");
+        using var manager = _factory.CreateRoleClient("Manager");
+        var form = (await staff.GetFromJsonAsync<JsonElement>("/api/forms?pageSize=50")).GetProperty("items").EnumerateArray().First(f => f.GetProperty("defaultWorkflowId").ValueKind == JsonValueKind.Number);
+        var url = $"/api/forms/{form.GetProperty("id").GetInt64()}";
+        object Body(long? workflow) => new { title = "ZZTEST tên mới", defaultWorkflowId = workflow };
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await staff.PutAsJsonAsync(url, Body(null))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await staff.PutAsJsonAsync(url, Body(form.GetProperty("defaultWorkflowId").GetInt64()))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await manager.PutAsJsonAsync(url, Body(null))).StatusCode);
+    }
+
+    [Fact]
     public async Task ConsentEndpoints_EnforceTier1_AndLandingZero401StaysClean()
     {
         using var client = _factory.CreateClient();
@@ -133,9 +190,21 @@ public sealed class PlatformCopilotAndConsentTests : IClassFixture<FormPlatformW
         });
         Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
 
-        var exportResp = await client.GetAsync("/api/v1/consent/export?userId=mf-u1");
+        // Khách không đọc được đồng thuận của ai; người đã đăng nhập chỉ đọc được của mình.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/consent/export?userId=mf-u1")).StatusCode);
+
+        using var ops = _factory.CreateRoleClient("Hành chính");
+        Assert.Equal(HttpStatusCode.Forbidden, (await ops.GetAsync("/api/v1/consent/export?userId=mf-u1")).StatusCode);
+        var ownResp = await ops.PostAsJsonAsync("/api/v1/consent/accept", new
+        {
+            email = "operator@miniform.local", fullName = "Form Test Operator", systemCode = "MiniForm",
+            consentProfileAndLogin = true,
+            consentPreferencesAndAiHistory = true
+        });
+        Assert.Equal(HttpStatusCode.OK, ownResp.StatusCode);
+        var exportResp = await ops.GetAsync("/api/v1/consent/export");
         Assert.Equal(HttpStatusCode.OK, exportResp.StatusCode);
-        Assert.Contains("hanhchinh@vinacore.vn", await exportResp.Content.ReadAsStringAsync());
+        Assert.Contains("operator@miniform.local", await exportResp.Content.ReadAsStringAsync());
     }
 
     [Fact]

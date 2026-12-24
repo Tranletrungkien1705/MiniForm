@@ -25,6 +25,8 @@ public static class Seeder
 
     public static async Task SeedAsync(AppDbContext db)
     {
+        // Hai tiến trình khởi động cùng lúc (rolling deploy) phải lần lượt tạo bảng và nạp dữ liệu
+        await using var startupLock = await VinaCore.Core.Data.VinaSafeMigrator.LockStartupAsync(Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.GetConnectionString(db.Database) ?? "", "miniform");
         await db.Database.EnsureCreatedAsync();
         await VinaCore.Data.VinaEfSchemaHealer.EnsureSchemaAsync(db);
         await MigrateSchemaAsync(db);

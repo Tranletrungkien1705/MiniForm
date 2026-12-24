@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Edit3, Trash2, Plus } from 'lucide-react';
-import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd } from '../api';
+import { apiFetch, exportTableXlsx, exportTablePdf, fmtDate, fmtVnd, isAdmin, isManager, isMe } from '../api';
 import { ModalBackdrop } from '../components/BackdropOverlay';
 import MasterDataGrid from '../components/MasterDataGrid';
 import { StatusBadge } from '../components/StatusBadge';
@@ -221,7 +221,8 @@ export function OrgUnitsPage({ notify }) {
   );
 }
 
-export function WorkflowsPage({ notify }) {
+export function WorkflowsPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -263,6 +264,7 @@ export function WorkflowsPage({ notify }) {
         subtitle="Thiết kế chuỗi bước duyệt Cấp 1 → Cấp 2 → CFO, chống tự duyệt (Maker != Checker) & trả bổ sung"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa quy trình.'}
         onCreate={() => setEditing({
           code: '', name: '', routingMode: 'Sequential', allowSelfApproval: false, resumeFromReturnedStep: true, isActive: true,
           steps: [
@@ -290,7 +292,7 @@ export function WorkflowsPage({ notify }) {
             <td className="tnum"><strong>{r.appliedFormsCount}</strong> biểu mẫu</td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa bước</button>
+              {canEdit && <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa bước</button>}
             </td>
           </tr>
         )}
@@ -351,7 +353,8 @@ export function WorkflowsPage({ notify }) {
   );
 }
 
-export function SlaPoliciesPage({ notify }) {
+export function SlaPoliciesPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -393,6 +396,7 @@ export function SlaPoliciesPage({ notify }) {
         subtitle="Ngưỡng phản hồi đầu tiên, hạn phê duyệt tối đa, cảnh báo 75% và leo thang 100%"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa thời hạn.'}
         onCreate={() => setEditing({ policyCode: '', name: '', priority: 'Normal', targetResponseHours: 4, targetApprovalHours: 24, warnAtPercent: 75, escalateAtPercent: 100, escalateToRole: 'SystemTenantAdmin', autoActionOnBreach: 'Escalate', isActive: true })}
         columns={[{ label: 'Mã SLA' }, { label: 'Tên chính sách' }, { label: 'Mức ưu tiên' }, { label: 'Phản hồi' }, { label: 'Hạn duyệt' }, { label: 'Leo thang tới' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
@@ -406,7 +410,7 @@ export function SlaPoliciesPage({ notify }) {
             <td className="mono">{r.escalateToRole} ({r.autoActionOnBreach})</td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+              {canEdit && <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>}
             </td>
           </tr>
         )}
@@ -432,7 +436,8 @@ export function SlaPoliciesPage({ notify }) {
   );
 }
 
-export function OrganizationsPage({ notify }) {
+export function OrganizationsPage({ notify, session }) {
+  const canEdit = isAdmin(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -474,6 +479,7 @@ export function OrganizationsPage({ notify }) {
         subtitle="Quản trị đơn vị sử dụng, mã số thuế, gói dịch vụ, hạn mức hồ sơ tháng và API Key đã che"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản trị viên được sửa tổ chức.'}
         onCreate={() => setEditing({ orgCode: '', name: '', taxCode: '', planTier: 'Enterprise', monthlySubQuota: 10000, isActive: true })}
         columns={[{ label: 'Mã Tổ chức' }, { label: 'Tên Tổ chức' }, { label: 'Mã số thuế' }, { label: 'Gói / Quota' }, { label: 'API Key' }, { label: 'Sử dụng' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
@@ -487,7 +493,7 @@ export function OrganizationsPage({ notify }) {
             <td className="tnum">{r.activeFormsCount} BM · {r.submissionsCount} HS</td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+              {canEdit && <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>}
             </td>
           </tr>
         )}
@@ -584,7 +590,8 @@ export function LookupsPage({ notify }) {
   );
 }
 
-export function DelegationsPage({ notify }) {
+export function DelegationsPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -626,7 +633,7 @@ export function DelegationsPage({ notify }) {
         subtitle="Ủy quyền duyệt hồ sơ tạm thời khi nghỉ phép/công tác kèm trần hạn mức"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
-        onCreate={() => setEditing({ delegationCode: '', delegatorEmail: '', delegateeEmail: '', scope: 'All', maxLimitVnd: 50000000, validFrom: new Date().toISOString().slice(0, 16), validTo: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16), reason: '', status: 'Active' })}
+        onCreate={() => setEditing({ delegationCode: '', delegatorEmail: canEdit ? '' : session?.email || '', delegateeEmail: '', scope: 'All', maxLimitVnd: 50000000, validFrom: new Date().toISOString().slice(0, 16), validTo: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16), reason: '', status: 'Active' })}
         columns={[{ label: 'Mã UQ' }, { label: 'Người ủy quyền' }, { label: 'Người nhận ủy quyền' }, { label: 'Trần hạn mức' }, { label: 'Hiệu lực' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
         renderRow={(r) => (
@@ -638,7 +645,7 @@ export function DelegationsPage({ notify }) {
             <td className="muted" style={{ fontSize: 12 }}>{fmtDate(r.validFrom)} → {fmtDate(r.validTo)}</td>
             <td><StatusBadge status={r.status} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>
+              {(canEdit || isMe(session, r.delegatorEmail)) && <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r })}><Edit3 size={12} /> Sửa</button>}
             </td>
           </tr>
         )}
@@ -646,7 +653,7 @@ export function DelegationsPage({ notify }) {
       {editing && (
         <CrudModal title="Thông tin Ủy quyền Phê duyệt" onClose={() => setEditing(null)} onSave={save} saving={saving}>
           <div className="form-grid">
-            <div className="field-group"><label>Email người ủy quyền *</label><input value={editing.delegatorEmail} onChange={(e) => setEditing({ ...editing, delegatorEmail: e.target.value })} /></div>
+            <div className="field-group"><label>Email người ủy quyền *</label><input readOnly={!canEdit} title={canEdit ? undefined : 'Bạn chỉ ủy quyền được việc của chính mình'} value={editing.delegatorEmail} onChange={(e) => setEditing({ ...editing, delegatorEmail: e.target.value })} /></div>
             <div className="field-group"><label>Email người nhận *</label><input value={editing.delegateeEmail} onChange={(e) => setEditing({ ...editing, delegateeEmail: e.target.value })} /></div>
             <div className="field-group"><label>Trần hạn mức (VNĐ)</label><input type="number" value={editing.maxLimitVnd} onChange={(e) => setEditing({ ...editing, maxLimitVnd: Number(e.target.value) })} /></div>
             <div className="field-group">
@@ -663,7 +670,8 @@ export function DelegationsPage({ notify }) {
   );
 }
 
-export function AuthorityMatrixPage({ notify }) {
+export function AuthorityMatrixPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [rows, setRows] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [q, setQ] = useState('');
@@ -732,6 +740,7 @@ export function AuthorityMatrixPage({ notify }) {
         subtitle="Tự động chọn Quy trình phê duyệt & yêu cầu Kiểm soát kép (Dual Sign) theo ngưỡng tiền và đơn vị"
         q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
         page={page} pageSize={pageSize} totalCount={totalCount} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+        lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa thẩm quyền.'}
         onCreate={() => setEditing({ ruleCode: '', scopeType: 'Expense', orgUnitId: '', currencyCode: 'VND', minAmount: 10000000, maxAmount: 100000000, requiredRole: 'CFO', workflowId: workflows[0]?.id || '', requireDualSign: true, isActive: true })}
         columns={[{ label: 'Mã quy tắc' }, { label: 'Phạm vi & Đơn vị' }, { label: 'Khoảng hạn mức' }, { label: 'Vai trò duyệt' }, { label: 'Quy trình định tuyến' }, { label: 'Kiểm soát kép' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
         rows={rows}
@@ -745,8 +754,8 @@ export function AuthorityMatrixPage({ notify }) {
             <td>{r.requireDualSign ? <span className="badge warn">Dual-Sign</span> : <span className="badge gray">Chuẩn</span>}</td>
             <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
             <td style={{ textAlign: 'right' }}>
-              <button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r, orgUnitId: r.orgUnitId || '', workflowId: r.workflowId || '' })}><Edit3 size={12} /> Sửa</button>{' '}
-              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button>
+              {canEdit && <><button type="button" className="btn ghost xs" onClick={() => setEditing({ ...r, orgUnitId: r.orgUnitId || '', workflowId: r.workflowId || '' })}><Edit3 size={12} /> Sửa</button>{' '}
+              <button type="button" className="btn ghost xs" onClick={() => remove(r.id)}><Trash2 size={12} /></button></>}
             </td>
           </tr>
         )}
@@ -774,7 +783,8 @@ export function AuthorityMatrixPage({ notify }) {
   );
 }
 
-export function WebhooksRolesPage({ notify }) {
+export function WebhooksRolesPage({ notify, session }) {
+  const canEdit = isManager(session);
   const [tab, setTab] = useState('webhooks');
   const [hooks, setHooks] = useState([]);
   const [hookTotal, setHookTotal] = useState(0);
@@ -882,6 +892,7 @@ export function WebhooksRolesPage({ notify }) {
           subtitle="Quản lý vai trò Quản trị hệ thống, Người duyệt phòng ban, Kiểm soát tài chính & hạn mức duyệt VNĐ"
           q={q} onSearchChange={(v) => { setQ(v); setPage(1); }}
           page={page} pageSize={pageSize} totalCount={roleTotal} onPageChange={setPage} onPageSizeChange={(s) => { setPageSize(s); setPage(1); }}
+          lockReason={canEdit ? '' : 'Chỉ xem. Quản lý trở lên được sửa phân quyền.'}
           onCreate={() => setEditingRole({ userEmail: '', displayName: '', roleName: 'DepartmentApprover', maxApprovalLimitVnd: 50000000, isActive: true })}
           columns={[{ label: 'Email SSO' }, { label: 'Họ và tên' }, { label: 'Phòng ban' }, { label: 'Vai trò RBAC' }, { label: 'Hạn mức tối đa', align: 'right' }, { label: 'Trạng thái' }, { label: 'Thao tác', align: 'right' }]}
           rows={roles}
@@ -894,7 +905,9 @@ export function WebhooksRolesPage({ notify }) {
               <td className="tnum" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtVnd(r.maxApprovalLimitVnd)}</td>
               <td><StatusBadge status={r.isActive ? 'Active' : 'Closed'} /></td>
               <td style={{ textAlign: 'right' }}>
-                <button type="button" className="btn ghost xs" onClick={() => setEditingRole({ ...r })}><Edit3 size={12} /> Sửa</button>
+                {canEdit && (isAdmin(session) || !isMe(session, r.userEmail)
+                  ? <button type="button" className="btn ghost xs" onClick={() => setEditingRole({ ...r })}><Edit3 size={12} /> Sửa</button>
+                  : <span className="muted">Nhờ quản trị viên</span>)}
               </td>
             </tr>
           )}

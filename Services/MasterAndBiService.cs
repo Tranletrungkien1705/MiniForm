@@ -35,14 +35,14 @@ public interface IMasterAndBiService
     Task<object> UpsertSlaPolicyAsync(long? id, SlaPolicyDto dto);
     Task<bool> DeleteSlaPolicyAsync(long id);
 
-    Task<object> ListOrgsAsync(string? q, int page, int pageSize);
+    Task<object> ListOrgsAsync(string? q, int page, int pageSize, Guid? only = null);
     Task<object> UpsertOrgAsync(Guid? id, OrgDto dto);
 
     Task<object> ListLookupsAsync(string? q, int page, int pageSize);
     Task<object> AddLookupItemAsync(string code, LookupItemDto dto);
 
     Task<object> ListDelegationsAsync(string? q, int page, int pageSize);
-    Task<object> UpsertDelegationAsync(long? id, DelegationDto dto);
+    Task<object> UpsertDelegationAsync(long? id, DelegationDto dto, string? onlyOwner = null);
 
     Task<object> ListAuthorityMatricesAsync(string? q, int page, int pageSize);
     Task<object> UpsertAuthorityMatrixAsync(long? id, AuthorityMatrixDto dto);
@@ -54,8 +54,8 @@ public interface IMasterAndBiService
     Task<object?> TestTriggerWebhookAsync(long id);
 
     Task<object> ListMemberRolesAsync(string? q, int page, int pageSize);
-    Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto);
-    Task<bool> DeleteMemberRoleAsync(long id);
+    Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto, string? notSelf = null);
+    Task<bool> DeleteMemberRoleAsync(long id, string? notSelf = null);
 
     Task<object> GetBiReportAsync(DateTime? from = null, DateTime? to = null, long? orgUnitId = null);
 }
@@ -99,6 +99,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần nhập Mã và Tên nhóm biểu mẫu.");
         var code = dto.Code.Trim().ToUpperInvariant();
         FormCategory? entity = id.HasValue ? await db.FormCategories.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (entity == null)
         {
             if (await db.FormCategories.AnyAsync(x => x.OrgId == Org && x.Code == code))
@@ -158,6 +159,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần nhập Mã đơn vị và Tên phòng ban/nhóm duyệt.");
         var code = dto.UnitCode.Trim().ToUpperInvariant();
         OrgUnit? entity = id.HasValue ? await db.OrgUnits.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (entity == null)
         {
             if (await db.OrgUnits.AnyAsync(x => x.OrgId == Org && x.UnitCode == code))
@@ -228,6 +230,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần nhập Mã quy trình và Tên quy trình.");
         var code = dto.Code.Trim().ToUpperInvariant();
         WorkflowDefinition? wf = id.HasValue ? await db.WorkflowDefinitions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && wf == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (wf == null)
         {
             if (await db.WorkflowDefinitions.AnyAsync(x => x.OrgId == Org && x.Code == code))
@@ -303,6 +306,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần nhập Mã và Tên chính sách SLA.");
         var code = dto.PolicyCode.Trim().ToUpperInvariant();
         SlaPolicy? entity = id.HasValue ? await db.SlaPolicies.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (entity == null)
         {
             if (await db.SlaPolicies.AnyAsync(x => x.OrgId == Org && x.PolicyCode == code))
@@ -333,10 +337,10 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         return true;
     }
 
-    public async Task<object> ListOrgsAsync(string? q, int page, int pageSize)
+    public async Task<object> ListOrgsAsync(string? q, int page, int pageSize, Guid? only = null)
     {
         page = Math.Max(1, page); pageSize = Math.Clamp(pageSize, 1, 200);
-        var query = db.Orgs.AsNoTracking();
+        var query = db.Orgs.AsNoTracking().Where(o => only == null || o.Id == only);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var pat = $"%{q.Trim()}%";
@@ -412,6 +416,9 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     {
         var ds = await db.LookupDatasets.FirstOrDefaultAsync(d => d.OrgId == Org && d.Code == code.Trim().ToUpperInvariant());
         if (ds == null) throw new InvalidOperationException($"Không tìm thấy từ điển {code}.");
+        if (string.IsNullOrWhiteSpace(dto.ItemCode) || string.IsNullOrWhiteSpace(dto.Label)) throw new InvalidOperationException("Cần nhập mã và tên mục.");
+        var itemCode = dto.ItemCode.Trim().ToUpperInvariant();
+        if (await db.LookupItems.AnyAsync(i => i.OrgId == Org && i.DatasetId == ds.Id && i.ItemCode == itemCode)) throw new InvalidOperationException($"Mã {itemCode} đã có trong từ điển này.");
         var item = new LookupItem
         {
             OrgId = Org, DatasetId = ds.Id, ItemCode = dto.ItemCode.Trim().ToUpperInvariant(),
@@ -439,11 +446,15 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         return new { totalCount, page, pageSize, items };
     }
 
-    public async Task<object> UpsertDelegationAsync(long? id, DelegationDto dto)
+    public async Task<object> UpsertDelegationAsync(long? id, DelegationDto dto, string? onlyOwner = null)
     {
         if (string.IsNullOrWhiteSpace(dto.DelegatorEmail) || string.IsNullOrWhiteSpace(dto.DelegateeEmail))
             throw new InvalidOperationException("Cần nhập Email người ủy quyền và người nhận ủy quyền.");
         ApprovalDelegation? entity = id.HasValue ? await db.ApprovalDelegations.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
+        // Nhân viên thường chỉ được ủy quyền việc của chính mình, không tự nhận quyền của người khác.
+        if (onlyOwner != null && (!dto.DelegatorEmail.Trim().Equals(onlyOwner, StringComparison.OrdinalIgnoreCase) || (entity != null && !entity.DelegatorEmail.Equals(onlyOwner, StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidOperationException("Bạn chỉ được ủy quyền việc duyệt của chính mình. Nhờ quản lý lập ủy quyền cho người khác.");
         if (entity == null)
         {
             entity = new ApprovalDelegation
@@ -497,6 +508,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         if (string.IsNullOrWhiteSpace(dto.RuleCode)) throw new InvalidOperationException("Cần nhập Mã quy tắc thẩm quyền.");
         var code = dto.RuleCode.Trim().ToUpperInvariant();
         ApprovalAuthorityMatrix? entity = id.HasValue ? await db.AuthorityMatrices.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (entity == null)
         {
             if (await db.AuthorityMatrices.AnyAsync(x => x.OrgId == Org && x.RuleCode == code))
@@ -550,6 +562,7 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
             throw new InvalidOperationException("Cần nhập Mã Webhook và Target URL.");
         var code = dto.EndpointCode.Trim().ToUpperInvariant();
         WebhookEndpoint? entity = id.HasValue ? await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy bản ghi cần sửa, có thể đã bị xóa.");
         if (entity == null)
         {
             if (await db.WebhookEndpoints.AnyAsync(x => x.OrgId == Org && x.EndpointCode == code))
@@ -580,10 +593,8 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
     {
         var w = await db.WebhookEndpoints.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (w == null) return null;
-        w.LastTriggeredAt = DateTime.Now;
-        w.SuccessRatePct = Math.Min(100m, Math.Round((w.SuccessRatePct * 9m + 100m) / 10m, 2));
-        await db.SaveChangesAsync();
-        return new { ok = true, w.Id, w.EndpointCode, w.TargetUrl, w.LastTriggeredAt, w.SuccessRatePct, message = $"Đã ghi nhận ping mô phỏng tới {w.TargetApp}." };
+        // Chưa có bộ gửi thật nên không được cộng tỷ lệ thành công hay ghi giờ gọi.
+        return new { ok = true, simulated = true, w.Id, w.EndpointCode, w.TargetUrl, w.LastTriggeredAt, w.SuccessRatePct, message = $"Chưa gửi gì tới {w.TargetApp}: MiniForm mới lưu cấu hình, chưa có bộ gửi webhook." };
     }
 
     public async Task<object> ListMemberRolesAsync(string? q, int page, int pageSize)
@@ -609,16 +620,18 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         return new { totalCount, page, pageSize, items };
     }
 
-    public async Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto)
+    public async Task<object> UpsertMemberRoleAsync(long? id, MemberRoleDto dto, string? notSelf = null)
     {
         if (string.IsNullOrWhiteSpace(dto.UserEmail) || string.IsNullOrWhiteSpace(dto.DisplayName))
             throw new InvalidOperationException("Cần nhập Email và Họ tên thành viên.");
         var email = dto.UserEmail.Trim().ToLowerInvariant();
         TenantMemberRole? entity = id.HasValue ? await db.MemberRoles.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id.Value) : null;
+        if (id.HasValue && entity == null) throw new InvalidOperationException("Không tìm thấy thành viên cần sửa.");
+        if (notSelf != null && (email.Equals(notSelf, StringComparison.OrdinalIgnoreCase) || entity?.UserEmail.Equals(notSelf, StringComparison.OrdinalIgnoreCase) == true)) throw new InvalidOperationException("Bạn không được tự sửa vai trò và hạn mức duyệt của chính mình. Nhờ quản trị viên.");
+        if (await db.MemberRoles.AnyAsync(x => x.OrgId == Org && x.UserEmail == email && x.Id != (id ?? 0)))
+            throw new InvalidOperationException($"Email {email} đã có trong phân quyền.");
         if (entity == null)
         {
-            if (await db.MemberRoles.AnyAsync(x => x.OrgId == Org && x.UserEmail == email))
-                throw new InvalidOperationException($"Email {email} đã có trong phân quyền.");
             entity = new TenantMemberRole { OrgId = Org };
             db.MemberRoles.Add(entity);
         }
@@ -632,10 +645,11 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         return entity;
     }
 
-    public async Task<bool> DeleteMemberRoleAsync(long id)
+    public async Task<bool> DeleteMemberRoleAsync(long id, string? notSelf = null)
     {
         var e = await db.MemberRoles.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (e == null) return false;
+        if (notSelf != null && e.UserEmail.Equals(notSelf, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Bạn không được tự sửa vai trò và hạn mức duyệt của chính mình. Nhờ quản trị viên.");
         db.MemberRoles.Remove(e);
         await db.SaveChangesAsync();
         return true;

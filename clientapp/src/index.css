@@ -1,8 +1,8 @@
 :root {
-  --brand: #00703c;
-  --brand-hover: #005a30;
-  --brand-soft: #ecfdf5;
-  --brand-border: #a7f3d0;
+  --brand: #903d8b;
+  --brand-hover: #732f6f;
+  --brand-soft: #f8eff7;
+  --brand-border: #dcbcd9;
   --teal: #0f766e;
   --teal-soft: #f0fdfa;
   --bg: #f8fafc;
@@ -221,3 +221,49 @@ tbody tr:hover { background: #f8fafc; }
     max-width: 100%;
   }
 }
+
+/* Trang tổng quan: chữ đứng trên nền trời, đàn hạc giấy và đồi cỏ làm chân trời */
+:root { --vc-brand: #903d8b; }
+.pf { --ink: #3a1f3c; color: var(--ink); }
+.pf h1, .pf h2 { font-family: 'Josefin Sans Variable', 'Be Vietnam Pro', system-ui, sans-serif; letter-spacing: 0; color: var(--ink); margin: 0; }
+.pf h2 { font-size: 22px; font-weight: 600; margin-bottom: 14px; }
+.pf p { margin: 0; font-size: 15px; line-height: 1.55; }
+.pf-sky { position: relative; min-height: max(560px, calc(100vh - 118px)); overflow: hidden; border-radius: 20px; background: linear-gradient(#a9c6f4, #f3c5d8 60%, #8fce6e); }
+.pf .pf-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pf-head { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; padding: 26px 24px 0; pointer-events: none; }
+.pf-head h1 { display: flex; align-items: center; gap: 22px; font-weight: 600; font-size: 25px; line-height: 1.2; }
+.pf-head h1 b { font-size: clamp(110px, 12vw, 172px); font-weight: 700; line-height: .82; padding-top: .12em; color: var(--vc-brand); }
+.pf-head h1 span { max-width: 11em; } .pf-head h1 small { display: block; font: 500 14.5px/1.5 'Be Vietnam Pro', system-ui, sans-serif; margin-top: 8px; }
+.pf-todo { list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 30px; margin: 4px 0 0; padding: 2px 26px; background: rgba(255, 252, 247, .86); clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 50%, 100% 100%, 0 100%, 12px 50%); pointer-events: auto; }
+.pf-todo button { font: 500 15px 'Be Vietnam Pro', system-ui, sans-serif; color: var(--ink); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; }
+.pf-todo button b { font-size: 18px; } .pf-todo .late { color: #9d1c2c; font-weight: 600; }
+.pf-todo button:hover, .pf-link:hover, .pf-rank button:hover span, .pf-list button:hover strong { text-decoration: underline; text-underline-offset: 4px; }
+.pf-empty { position: absolute; z-index: 1; left: 0; right: 0; bottom: 24px; text-align: center; font-weight: 500; }
+.pf-land { display: grid; grid-template-columns: 1fr 1.1fr; gap: 64px; padding: 46px 30px 34px; }
+.pf-trend figure { margin: 0 0 40px; } .pf-trend svg { display: block; width: 100%; height: 170px; overflow: visible; }
+.pf-trend .fill { fill: #f3e2f1; } .pf-trend .line { fill: none; stroke: var(--vc-brand); stroke-width: 2.5; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.pf-trend figcaption { display: flex; justify-content: space-between; font-size: 13px; color: #674c69; padding-top: 8px; border-top: 1px solid #d9c3d8; }
+.pf-rank { margin: 0; padding: 0; list-style: none; counter-reset: r; }
+.pf-rank button { display: flex; width: 100%; justify-content: space-between; gap: 16px; text-align: left; font: 500 15px 'Be Vietnam Pro', system-ui, sans-serif; color: inherit; background: none; border: 0; padding: 0; min-height: 44px; align-items: center; cursor: pointer; }
+.pf-rank b { font: 600 24px 'Josefin Sans Variable', sans-serif; color: var(--vc-brand); }
+.pf-list { list-style: none; margin: 0; padding: 0; }
+.pf-list li + li { border-top: 1px solid #ecdfeb; }
+.pf-list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 16px; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 12px 0; cursor: pointer; }
+.pf-list strong { font-size: 15.5px; font-weight: 600; } .pf-list .badge { justify-self: end; }
+.pf-list span:not(.badge) { font-size: 13.5px; color: #674c69; } .pf-list time { font-size: 13px; color: #674c69; text-align: right; }
+.pf-link { font: 600 15px 'Be Vietnam Pro', system-ui, sans-serif; color: var(--vc-brand); background: none; border: 0; padding: 0; min-height: 44px; cursor: pointer; }
+.pf-skel { width: 100%; border-radius: 10px; background: linear-gradient(100deg, rgba(144, 61, 139, .08) 30%, rgba(144, 61, 139, .17) 50%, rgba(144, 61, 139, .08) 70%) 0 0 / 220% 100%; animation: pf-wait 1.4s linear infinite; }
+.pf-head .pf-skel { width: 320px; }
+@keyframes pf-wait { to { background-position: -220% 0; } }
+.pf-failed button { font: inherit; font-weight: 600; color: #9d1c2c; background: none; border: 0; text-decoration: underline; min-height: 44px; cursor: pointer; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .pf-skel { animation: none; } }
+@media (max-width: 900px) {
+  .pf-sky { display: flex; flex-direction: column; min-height: 0; border-radius: 14px; } .pf .pf-scene { order: 1; position: relative; inset: auto; height: 380px; }
+  .pf-head { padding: 18px 14px 0; } .pf-head h1 { gap: 12px; font-size: 20px; } .pf-head h1 b { font-size: 96px; }
+  .pf-todo { gap: 0 20px; }
+  .pf-land { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 32px 6px; }
+}
+
+/* Thanh menu, nút nổi theo màu riêng của app */
+html:root { --vsky-brand: var(--vc-brand); --vsky-brand-hover: color-mix(in srgb, var(--vc-brand) 82%, #000); --vsky-brand-soft: color-mix(in srgb, var(--vc-brand) 9%, #fff); --vsky-brand-border: color-mix(in srgb, var(--vc-brand) 32%, #fff); }
+html body .vc-copilot-fab { background: var(--vc-brand); }

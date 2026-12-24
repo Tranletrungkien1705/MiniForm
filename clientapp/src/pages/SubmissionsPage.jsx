@@ -12,11 +12,11 @@ export default function SubmissionsPage({ inboxMode = false, notify }) {
   const [totalCount, setTotalCount] = useState(0);
   const [forms, setForms] = useState([]);
   const [q, setQ] = useState('');
-  const [formId, setFormId] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [formId, setFormId] = useState(searchParams.get('formId') || '');
   const [status, setStatus] = useState(inboxMode ? 'ACTIVE_PENDING' : '');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
-  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     setStatus(inboxMode ? 'ACTIVE_PENDING' : '');

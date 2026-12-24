@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash2, ArrowUp, ArrowDown, Save, CheckCircle, Eye, GripVertical, ShieldCheck } from 'lucide-react';
-import { apiFetch, exportTablePdf, exportTableXlsx } from '../api';
+import { apiFetch, exportTablePdf, exportTableXlsx, isManager } from '../api';
 import DynamicFormRenderer from '../components/DynamicFormRenderer';
 import { useVinaPageExport } from '../vinacore-ui';
 
@@ -110,9 +110,10 @@ const createDefaultFields = () => [
   { ...emptyField(), name: 'amount', label: 'Số tiền đề xuất (VNĐ)', type: 'currency', required: true, min: 0 }
 ];
 
-export default function FormDesignerPage({ notify }) {
+export default function FormDesignerPage({ notify, session }) {
   const { id } = useParams();
   const isEdit = Boolean(id);
+  const workflowLocked = isEdit && !isManager(session); // máy chủ từ chối nhân viên đổi quy trình của biểu mẫu đã có
   const navigate = useNavigate();
 
   const [code, setCode] = useState(createDefaultCode);
@@ -349,7 +350,7 @@ export default function FormDesignerPage({ notify }) {
             </div>
             <div className="field-group">
               <label>Quy trình Phê duyệt Đa cấp mặc định</label>
-              <select value={defaultWorkflowId} onChange={(e) => setDefaultWorkflowId(e.target.value)}>
+              <select value={defaultWorkflowId} disabled={workflowLocked} title={workflowLocked ? 'Quản lý trở lên được đổi quy trình duyệt' : undefined} onChange={(e) => setDefaultWorkflowId(e.target.value)}>
                 <option value="">1 cấp mặc định</option>
                 {workflows.map((w) => <option key={w.id} value={w.id}>{w.name} ({w.stepsCount} bước)</option>)}
               </select>

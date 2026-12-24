@@ -86,7 +86,7 @@ public interface IFormService
     Task<object?> GetFormAsync(long id);
     Task<object?> GetFormVersionsAsync(long id);
     Task<object> CreateFormAsync(CreateDynamicFormDto dto, string? actor = null);
-    Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null);
+    Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null, bool canSetWorkflow = true);
     Task<object?> PublishFormAsync(long id, string? actor = null);
     Task<object?> SuspendFormAsync(long id);
     Task<object?> ArchiveFormAsync(long id);
@@ -96,8 +96,8 @@ public interface IFormService
     Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note, string? trackingToken);
     Task<object> ListSubmissionsAsync(long? formId = null, string? status = null, string? q = null, int page = 1, int pageSize = 50, string? inboxFor = null, string? currentActor = null, IEnumerable<string>? currentRoles = null);
     Task<object?> GetSubmissionAsync(long id);
-    Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null);
-    Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null);
+    Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null, IReadOnlyCollection<string>? roles = null);
+    Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null, IReadOnlyCollection<string>? roles = null);
     Task<object?> GetSubmissionRevisionsAsync(long id);
     Task<object> SweepSlaEscalationsAsync(string? actor = null, bool allOrgs = false);
     Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId);
@@ -231,6 +231,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
 
     public async Task<object?> AllocateAsync(long templateId, string? refNo)
     {
+        for (var attempt = 1; ; attempt++)
+            try { return await AllocateOnceAsync(templateId, refNo); }
+            catch (DbUpdateException) when (attempt < 5) { db.ChangeTracker.Clear(); } // số vừa bị người khác lấy: lấy số kế tiếp
+    }
+
+    private async Task<object?> AllocateOnceAsync(long templateId, string? refNo)
+    {
         await using var tx = await db.Database.BeginTransactionAsync();
         var t = await db.Templates.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == templateId);
         if (t is null) return null;
@@ -303,7 +310,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         int breachedCount = subs.Count(s => s.Status == "Escalated" || (IsActivePending(s.Status) && s.DueAt.HasValue && DateTime.Now > s.DueAt.Value));
         double slaBreachRate = subs.Count > 0 ? Math.Round(breachedCount * 100.0 / subs.Count, 1) : 0;
 
-        var recentSubmissions = subs.OrderByDescending(s => s.Id).Take(10).Select(s =>
+        var recentSubmissions = subs.OrderByDescending(s => s.SubmittedAt).Take(10).Select(s =>
         {
             var form = forms.FirstOrDefault(f => f.Id == s.FormId);
             return new
@@ -536,10 +543,11 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         return new { form.Id, form.Code, form.Title, form.PublicSlug, form.Status, form.Version, form.ActiveVersionId, fields = cleanFields, validationRules = ParseValidationRules(valRulesJson) };
     }
 
-    public async Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null)
+    public async Task<object?> UpdateFormAsync(long id, UpdateDynamicFormDto dto, string? actor = null, bool canSetWorkflow = true)
     {
         var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (f is null) return null;
+        if (!canSetWorkflow && dto.DefaultWorkflowId != f.DefaultWorkflowId) throw new InvalidOperationException("Chỉ quản lý hoặc quản trị viên được đổi quy trình duyệt của biểu mẫu.");
         if (!string.IsNullOrWhiteSpace(dto.Title)) f.Title = dto.Title.Trim();
         if (dto.Description != null) f.Description = string.IsNullOrWhiteSpace(dto.Description) ? null : dto.Description.Trim();
         if (!string.IsNullOrWhiteSpace(dto.Category)) f.Category = dto.Category.Trim();
@@ -989,7 +997,9 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             SubmittedAt = now
         };
         db.FormSubmissions.Add(sub);
-        await db.SaveChangesAsync();
+        for (var attempt = 1; ; attempt++)
+            try { await db.SaveChangesAsync(); break; }
+            catch (DbUpdateException) when (attempt < 5) { sub.SubmissionCode = $"SUB-{DateTime.Today:yyyyMMdd}-{(seq += attempt):0000}"; } // hai người nộp cùng lúc
 
         db.SubmissionRevisions.Add(new SubmissionRevision
         {
@@ -1187,39 +1197,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             var rawInbox = inboxFor.Trim();
             var isMe = string.Equals(rawInbox, "me", StringComparison.OrdinalIgnoreCase);
             var targetActor = (isMe ? currentActor : rawInbox)?.Trim();
-            var matchTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            if (!string.IsNullOrWhiteSpace(targetActor))
-            {
-                matchTargets.Add(targetActor);
-                var targetLower = targetActor.ToLowerInvariant();
-                var memberRoles = await db.MemberRoles.AsNoTracking()
-                    .Where(m => m.OrgId == Org && m.IsActive && m.UserEmail.ToLower() == targetLower)
-                    .Select(m => m.RoleName)
-                    .ToListAsync();
-                foreach (var role in memberRoles)
-                {
-                    if (!string.IsNullOrWhiteSpace(role)) matchTargets.Add(role.Trim());
-                }
-
-                var now = DateTime.Now;
-                var delegatedFromEmails = await db.ApprovalDelegations.AsNoTracking()
-                    .Where(d => d.OrgId == Org && d.Status == "Active" && d.ValidFrom <= now && d.ValidTo >= now && d.DelegateeEmail.ToLower() == targetLower)
-                    .Select(d => d.DelegatorEmail)
-                    .ToListAsync();
-                foreach (var delegator in delegatedFromEmails)
-                {
-                    if (!string.IsNullOrWhiteSpace(delegator)) matchTargets.Add(delegator.Trim());
-                }
-            }
-
-            if (isMe && currentRoles != null)
-            {
-                foreach (var role in currentRoles)
-                {
-                    if (!string.IsNullOrWhiteSpace(role)) matchTargets.Add(role.Trim());
-                }
-            }
+            var matchTargets = await ActsAsAsync(targetActor, isMe ? currentRoles : null);
 
             if (matchTargets.Count == 0)
             {
@@ -1323,12 +1301,35 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         };
     }
 
-    public async Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null)
+    public async Task<object?> ReviewSubmissionAsync(long id, ReviewSubmissionDto dto, string? actor = null, IReadOnlyCollection<string>? roles = null)
     {
-        return await ActSubmissionAsync(id, new SubmissionActionDto(dto.Approve ? "Approve" : "Reject", dto.Note), actor);
+        return await ActSubmissionAsync(id, new SubmissionActionDto(dto.Approve ? "Approve" : "Reject", dto.Note), actor, roles);
     }
 
-    public async Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null)
+    public async Task<object?> ActSubmissionAsync(long id, SubmissionActionDto dto, string? actor = null, IReadOnlyCollection<string>? roles = null)
+    {
+        try { return await ActCoreAsync(id, dto, actor, roles); }
+        catch (DbUpdateConcurrencyException) { throw new InvalidOperationException("Hồ sơ vừa được người khác xử lý. Tải lại để xem trạng thái mới."); }
+    }
+
+    /// <summary>Email, vai trò và người ủy quyền mà tài khoản này được thay mặt.</summary>
+    private async Task<HashSet<string>> ActsAsAsync(string? email, IEnumerable<string>? roles)
+    {
+        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            targets.Add(email.Trim());
+            var lower = email.Trim().ToLowerInvariant();
+            var now = DateTime.Now;
+            targets.UnionWith(await db.MemberRoles.AsNoTracking().Where(m => m.OrgId == Org && m.IsActive && m.UserEmail.ToLower() == lower).Select(m => m.RoleName).ToListAsync());
+            targets.UnionWith(await db.ApprovalDelegations.AsNoTracking()
+                .Where(d => d.OrgId == Org && d.Status == "Active" && d.ValidFrom <= now && d.ValidTo >= now && d.DelegateeEmail.ToLower() == lower).Select(d => d.DelegatorEmail).ToListAsync());
+        }
+        if (roles != null) targets.UnionWith(roles);
+        return targets.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task<object?> ActCoreAsync(long id, SubmissionActionDto dto, string? actor, IReadOnlyCollection<string>? roles)
     {
         var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.OrgId == Org && x.Id == id);
         if (s is null) return null;
@@ -1460,6 +1461,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             return BuildSubResult(s);
         }
 
+        if (roles != null && !act.Equals("Escalate", StringComparison.OrdinalIgnoreCase) && !AccessRules.CanApproveAny(roles))
+        {
+            var assignee = await db.ApprovalTasks.Where(t => t.SubmissionId == s.Id && (t.Status == "Pending" || t.Status == "Escalated")).OrderBy(t => t.StepNo).Select(t => t.AssignedTo).FirstOrDefaultAsync();
+            if (!string.IsNullOrWhiteSpace(assignee) && !(await ActsAsAsync(actorEmail, roles)).Contains(assignee))
+                throw new InvalidOperationException($"Bước này được giao cho {assignee}. Bạn cần được giao hoặc được ủy quyền mới xử lý được.");
+        }
+
         // Review actions: Approve | Reject | ReturnForRevision | Escalate
         if (!IsReviewableStatus(s.Status))
             throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} đã xử lý ({s.Status}), không thể duyệt lại.");
@@ -1490,6 +1498,12 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.ReviewNote = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim();
 
             var nextTask = tasks.FirstOrDefault(t => t.Status == "Waiting");
+            if (nextTask == null && roles != null && !AccessRules.CanApproveAny(roles) && s.NormalizedAmountVnd is { } amount)
+            {
+                var email = actorEmail.ToLowerInvariant();
+                var limit = await db.MemberRoles.Where(m => m.OrgId == Org && m.IsActive && m.UserEmail.ToLower() == email).Select(m => (decimal?)m.MaxApprovalLimitVnd).FirstOrDefaultAsync();
+                if (limit > 0 && amount > limit) throw new InvalidOperationException($"Hồ sơ {amount:N0} đồng vượt hạn mức duyệt {limit:N0} đồng của bạn. Hãy leo thang lên cấp trên.");
+            }
             if (nextTask != null)
             {
                 nextTask.Status = "Pending";
@@ -1595,34 +1609,37 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     public async Task<object> SweepSlaEscalationsAsync(string? actor = null, bool allOrgs = false)
     {
         var now = DateTime.Now;
-        var overdueTasks = await db.ApprovalTasks
-            .Where(t => (allOrgs || t.OrgId == Org) && t.Status == "Pending" && t.DueAt != null && t.DueAt < now)
-            .ToListAsync();
-
+        var overdue = db.ApprovalTasks.Where(t => (allOrgs || t.OrgId == Org) && t.Status == "Pending" && t.DueAt != null && t.DueAt < now);
+        var subIds = await overdue.Select(t => t.SubmissionId).Distinct().ToListAsync();
         var escalatedCodes = new List<string>();
-        var subIds = overdueTasks.Select(t => t.SubmissionId).Distinct().ToList();
-        var subs = subIds.Count > 0
-            ? await db.FormSubmissions.Where(s => subIds.Contains(s.Id)).ToDictionaryAsync(s => s.Id)
-            : new Dictionary<long, FormSubmission>();
+        var swept = 0;
 
-        foreach (var t in overdueTasks)
+        // Lưu từng hồ sơ. Trạng thái hồ sơ là khóa chống ghi đè: tiến trình khác hoặc người duyệt vừa xử lý thì hồ sơ đó được bỏ qua,
+        // các hồ sơ còn lại vẫn leo thang.
+        foreach (var subId in subIds)
         {
-            t.Status = "Escalated";
-            t.EscalatedAt = now;
-            t.DecisionNote = "Tự động leo thang SLA do quá hạn xử lý";
-
-            if (subs.TryGetValue(t.SubmissionId, out var sub) && IsActivePending(sub.Status) && sub.Status != "Escalated")
+            var tasks = await overdue.Where(t => t.SubmissionId == subId).ToListAsync();
+            var sub = await db.FormSubmissions.FirstOrDefaultAsync(s => s.Id == subId);
+            var active = sub != null && IsActivePending(sub.Status) && sub.Status != "Escalated";
+            foreach (var t in tasks)
             {
-                var prev = sub.Status;
+                t.Status = "Escalated";
+                t.EscalatedAt = now;
+                t.DecisionNote = "Tự động leo thang SLA do quá hạn xử lý";
+            }
+            if (active && tasks.Count > 0)
+            {
+                var prev = sub!.Status;
                 sub.Status = "Escalated";
                 sub.Priority = "Critical";
-                escalatedCodes.Add(sub.SubmissionCode);
-                await AppendAuditAsync(sub, "SlaEscalate", prev, "Escalated", actor ?? "system-sla-worker", "SlaEngine", $"Quá hạn SLA bước {t.StepNo} ({t.StepName})");
+                await AppendAuditAsync(sub, "SlaEscalate", prev, "Escalated", actor ?? "system-sla-worker", "SlaEngine", $"Quá hạn SLA bước {tasks[0].StepNo} ({tasks[0].StepName})");
             }
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateConcurrencyException) { db.ChangeTracker.Clear(); continue; }
+            swept += tasks.Count;
+            if (active && tasks.Count > 0) escalatedCodes.Add(sub!.SubmissionCode);
         }
-
-        if (overdueTasks.Count > 0) await db.SaveChangesAsync();
-        return new { sweptTasks = overdueTasks.Count, escalatedCount = escalatedCodes.Count, escalatedCodes, checkedAt = now };
+        return new { sweptTasks = swept, escalatedCount = escalatedCodes.Count, escalatedCodes, checkedAt = now };
     }
 
     private object BuildSubResult(FormSubmission s) => new

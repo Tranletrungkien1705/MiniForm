@@ -13,6 +13,7 @@ export default function MasterDataGrid({
   onPageChange,
   onPageSizeChange,
   onCreate,
+  lockReason,
   createLabel = 'Thêm mới',
   onExportExcel,
   onExportPdf,
@@ -33,7 +34,8 @@ export default function MasterDataGrid({
             {subtitle && <div className="muted">{subtitle}</div>}
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            {onCreate && (
+            {lockReason && <span className="badge gray" role="note">{lockReason}</span>}
+            {onCreate && !lockReason && (
               <button type="button" className="btn sm" onClick={onCreate}>
                 <Plus size={15} /> {createLabel}
               </button>

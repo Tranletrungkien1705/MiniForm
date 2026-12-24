@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './vinacore-ui/styles/vinacore-responsive.css';
+import '@fontsource-variable/josefin-sans';
 import App from './App';
 import './index.css';
 

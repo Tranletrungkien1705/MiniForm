@@ -25,6 +25,53 @@ public class EnterpriseWorkflowTests
     private static JsonElement ToJson(object obj) => JsonSerializer.SerializeToElement(obj, WebJson);
 
     [Fact]
+    public async Task Approval_NeedsAssigneeOrManager_RespectsLimit_AndRunsOnce()
+    {
+        var (db, svc, biSvc, _, conn) = await CreateContextAsync();
+        using (conn)
+        {
+            var step = await db.ApprovalTasks.FirstAsync(t => t.Status == "Pending" && !db.ApprovalTasks.Any(n => n.SubmissionId == t.SubmissionId && n.Status == "Waiting"));
+            var sub = await db.FormSubmissions.FirstAsync(s => s.Id == step.SubmissionId);
+            step.AssignedTo = "nguoi.duyet@vinacore.vn"; sub.Status = "Level1Review"; sub.CurrentStepNo = step.StepNo; sub.NormalizedAmountVnd = 9_000_000m; sub.SubmitterEmail = "nop@vinacore.vn";
+            await db.SaveChangesAsync();
+            await biSvc.UpsertMemberRoleAsync(null, new MemberRoleDto("nguoi.duyet@vinacore.vn", "Người duyệt", null, "DepartmentApprover", 5_000_000m));
+            var approve = new SubmissionActionDto("Approve", "Đạt");
+            string[] staff = ["User"];
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ActSubmissionAsync(sub.Id, approve, "nguoi.la@vinacore.vn", staff));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ActSubmissionAsync(sub.Id, approve, "nguoi.duyet@vinacore.vn", staff)); // vượt hạn mức
+            db.ChangeTracker.Clear();
+
+            // Người khác vừa trả hồ sơ trong lúc quản lý đang mở: lần ghi sau phải bị từ chối.
+            await db.FormSubmissions.FirstAsync(s => s.Id == sub.Id);
+            await db.Database.ExecuteSqlRawAsync("UPDATE FormSubmissions SET Status = 'Rejected' WHERE Id = {0}", sub.Id);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ActSubmissionAsync(sub.Id, approve, "quanly@vinacore.vn", ["Manager"]));
+            Assert.Equal("Rejected", (await db.FormSubmissions.AsNoTracking().FirstAsync(s => s.Id == sub.Id)).Status);
+        }
+    }
+
+    [Theory]
+    [InlineData("service", null, true)]
+    [InlineData("VaiLa", null, true)]
+    [InlineData("User", "CHUA-GAN", true)]
+    [InlineData("User", "VINACORE", false)]
+    [InlineData("Warehouse", null, false)]
+    public void UnknownRoles_AndUnassignedAccounts_AreExternal(string role, string? tenant, bool external)
+    {
+        var id = new System.Security.Claims.ClaimsIdentity([new("role", role)], "test");
+        if (tenant != null) id.AddClaim(new("tenant", tenant));
+        Assert.Equal(external, AccessRules.IsExternal(new(id)));
+    }
+
+    [Theory]
+    [InlineData(true, "Dealer")]
+    [InlineData(false, "Dealer", "Admin")]
+    [InlineData(false, "User")]
+    [InlineData(false)]
+    public void OnlyOutsideRoles_AreExternal(bool expected, params string[] roles) =>
+        Assert.Equal(expected, AccessRules.IsExternal(new(new System.Security.Claims.ClaimsIdentity(roles.Select(r => new System.Security.Claims.Claim("role", r)), "test"))));
+
+    [Fact]
     public async Task MultiLevelApproval_ReturnForRevision_AntiSelfApprove_And_Void_WithAuditTrail()
     {
         var (db, svc, _, _, conn) = await CreateContextAsync();

@@ -209,21 +209,21 @@ function AppShell() {
               <Route path="/inbox" element={<SubmissionsPage inboxMode notify={notify} />} />
               <Route path="/reports" element={<BiReportsPage notify={notify} />} />
               <Route path="/forms" element={<FormsListPage notify={notify} />} />
-              <Route path="/designer" element={<FormDesignerPage key="new" notify={notify} />} />
-              <Route path="/designer/:id" element={<FormDesignerPage key="edit" notify={notify} />} />
+              <Route path="/designer" element={<FormDesignerPage key="new" notify={notify} session={session} />} />
+              <Route path="/designer/:id" element={<FormDesignerPage key="edit" notify={notify} session={session} />} />
               <Route path="/submissions" element={<SubmissionsPage notify={notify} />} />
               <Route path="/submissions/:id" element={<SubmissionDetailPage notify={notify} />} />
               <Route path="/public-runner" element={<PublicFormPage notify={notify} />} />
               <Route path="/masters/categories" element={<FormCategoriesPage notify={notify} />} />
               <Route path="/masters/templates" element={<SerialTemplatesPage notify={notify} />} />
-              <Route path="/masters/workflows" element={<WorkflowsPage notify={notify} />} />
+              <Route path="/masters/workflows" element={<WorkflowsPage notify={notify} session={session} />} />
               <Route path="/masters/org-units" element={<OrgUnitsPage notify={notify} />} />
-              <Route path="/masters/organizations" element={<OrganizationsPage notify={notify} />} />
-              <Route path="/masters/sla-policies" element={<SlaPoliciesPage notify={notify} />} />
+              <Route path="/masters/organizations" element={<OrganizationsPage notify={notify} session={session} />} />
+              <Route path="/masters/sla-policies" element={<SlaPoliciesPage notify={notify} session={session} />} />
               <Route path="/masters/lookups" element={<LookupsPage notify={notify} />} />
-              <Route path="/masters/delegations" element={<DelegationsPage notify={notify} />} />
-              <Route path="/masters/authority-matrix" element={<AuthorityMatrixPage notify={notify} />} />
-              <Route path="/masters/webhooks-roles" element={<WebhooksRolesPage notify={notify} />} />
+              <Route path="/masters/delegations" element={<DelegationsPage notify={notify} session={session} />} />
+              <Route path="/masters/authority-matrix" element={<AuthorityMatrixPage notify={notify} session={session} />} />
+              <Route path="/masters/webhooks-roles" element={<WebhooksRolesPage notify={notify} session={session} />} />
               <Route path="*" element={<DashboardPage notify={notify} />} />
             </Routes>
         </Layout>

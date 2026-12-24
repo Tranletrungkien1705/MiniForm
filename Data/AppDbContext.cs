@@ -35,6 +35,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> opt) : DbContext
         b.Entity<DynamicForm>().HasIndex(x => x.PublicSlug).IsUnique();
         b.Entity<FormVersion>().HasIndex(x => new { x.FormId, x.VersionNo }).IsUnique();
         b.Entity<FormSubmission>().HasIndex(x => new { x.OrgId, x.SubmissionCode }).IsUnique();
+        // Hai người duyệt cùng lúc hoặc bấm đúp: chỉ lần đầu được ghi.
+        b.Entity<FormSubmission>().Property(x => x.Status).IsConcurrencyToken();
+        b.Entity<FormSubmission>().Property(x => x.CurrentStepNo).IsConcurrencyToken();
+        b.Entity<FormTemplate>().Property(x => x.NextNo).IsConcurrencyToken();
         b.Entity<FormSubmission>().HasIndex(x => new { x.OrgId, x.FormId, x.SubmittedAt });
         b.Entity<FormCategory>().HasIndex(x => new { x.OrgId, x.Code }).IsUnique();
         b.Entity<OrgUnit>().HasIndex(x => new { x.OrgId, x.UnitCode }).IsUnique();
