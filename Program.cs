@@ -109,6 +109,7 @@ FleetObs.ReportLicense(ssoAuthority, "miniform");
 app.UseRateLimiter();
 app.UseVinaSsoSilentRefresh();
 app.UseAuthentication();
+app.Use(MiniForm.Services.CopilotGate.InvokeAsync);
 app.UseAuthorization();
 
 // Tạo, sửa, xóa, chuyển tổ chức và đổi khóa API chỉ dành cho quản trị viên.
