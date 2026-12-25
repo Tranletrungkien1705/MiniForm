@@ -222,6 +222,7 @@ app.Use(async (ctx, next) =>
     }
     await next();
 });
+app.Use(MiniForm.Services.SessionTenant.InvokeAsync);
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
