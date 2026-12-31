@@ -804,7 +804,11 @@ public sealed class MasterAndBiService(AppDbContext db, ITenantContext tenant) :
         // Rejection / Return-for-Revision Pareto root causes
         var retOrRej = subs.Where(s => s.Status is "Rejected" or "ReturnedForRevision" or "Voided").ToList();
         var rejectionPareto = retOrRej
-            .GroupBy(s => string.IsNullOrWhiteSpace(s.ReviewNote) ? (s.VoidReason ?? (s.Status == "ReturnedForRevision" ? "Thiếu chứng từ / thông tin" : "Không đạt định mức")) : s.ReviewNote!.Trim())
+            .GroupBy(s =>
+            {
+                var reason = string.IsNullOrWhiteSpace(s.ReviewNote) ? (s.VoidReason ?? (s.Status == "ReturnedForRevision" ? "Thiếu chứng từ / thông tin" : "Không đạt định mức")) : s.ReviewNote!.Trim();
+                return TrackingCapabilityProjection.Redact(reason, s.TrackingTokenHash) ?? "[redacted]";
+            })
             .Select(g => new
             {
                 reason = g.Key,

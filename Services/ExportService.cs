@@ -108,7 +108,7 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
             wsSubs.Cell(row, 10).Value = s.SubmittedAt.ToString("yyyy-MM-dd HH:mm");
             wsSubs.Cell(row, 11).Value = s.Reviewer ?? "—";
             wsSubs.Cell(row, 12).Value = s.ReviewedAt?.ToString("yyyy-MM-dd HH:mm") ?? "—";
-            wsSubs.Cell(row, 13).Value = s.ReviewNote ?? "—";
+            wsSubs.Cell(row, 13).Value = TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash) ?? "—";
             wsSubs.Cell(row, 14).Value = summaryText;
             wsSubs.Cell(row, 14).Style.Alignment.WrapText = true;
 
@@ -213,8 +213,11 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
         string schemaJson = form?.SchemaJson ?? "[]";
         if (sub.FormVersionId.HasValue)
         {
-            var fv = await db.FormVersions.FirstOrDefaultAsync(v => v.Id == sub.FormVersionId.Value, ct);
-            if (fv != null) schemaJson = fv.SchemaJson;
+            if (form is null) return null;
+            var fv = await db.FormVersions.FirstOrDefaultAsync(v =>
+                v.Id == sub.FormVersionId.Value && v.OrgId == sub.OrgId && v.FormId == sub.FormId, ct);
+            if (fv is null) return null;
+            schemaJson = fv.SchemaJson;
         }
         var fields = ParseSchema(schemaJson);
         var data = ParseData(sub.DataJson);
@@ -266,14 +269,14 @@ public sealed class FormExportService(AppDbContext db, ITenantContext tenant) : 
                     t.ActedBy ?? t.AssignedTo,
                     StatusLabelShort(t.Status),
                     t.ActedAt?.ToString("dd/MM/yy HH:mm") ?? "Đang chờ",
-                    t.DecisionNote ?? "—"
+                    TrackingCapabilityProjection.Redact(t.DecisionNote, sub.TrackingTokenHash) ?? "—"
                 ]).ToList());
         }
         else
         {
             pdf.AddSummaryBox(
                 $"Trạng thái: {StatusLabelShort(sub.Status)}   |   Người xử lý: {sub.Reviewer ?? "Chưa phân công"}",
-                $"Thời gian xử lý: {sub.ReviewedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "Đang chờ"}   |   Ghi chú: {sub.ReviewNote ?? "—"}");
+                $"Thời gian xử lý: {sub.ReviewedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "Đang chờ"}   |   Ghi chú: {TrackingCapabilityProjection.Redact(sub.ReviewNote, sub.TrackingTokenHash) ?? "—"}");
         }
 
         pdf.AddSignatureRow("NGƯỜI NỘP HỒ SƠ", sub.SubmitterName, "CÁN BỘ THẨM ĐỊNH", sub.Reviewer ?? "........................", "LÃNH ĐẠO PHÊ DUYỆT", "........................");

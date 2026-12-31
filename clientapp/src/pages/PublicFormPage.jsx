@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft } from 'lucide-react';
 import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
 import DynamicFormRenderer, { InlineMediaField, buildFormMediaSvgDataUrl, validateFormFields } from '../components/DynamicFormRenderer';
@@ -9,6 +9,8 @@ import { useVinaPageExport } from '../vinacore-ui';
 export default function PublicFormPage({ standalone = false, notify }) {
   const { slug: routeSlug } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const routeOwner = location.key + "|" + location.pathname + location.search + location.hash;
   const [slugInput, setSlugInput] = useState(routeSlug || 'de-nghi-tam-ung');
   const [form, setForm] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -27,22 +29,100 @@ export default function PublicFormPage({ standalone = false, notify }) {
   const [trackToken, setTrackToken] = useState('');
   const [tracked, setTracked] = useState(null);
   const [resubmitVals, setResubmitVals] = useState({});
+  const [trackBusy, setTrackBusy] = useState(false);
+  const [trackMessage, setTrackMessage] = useState('');
+  const [resubmitBusy, setResubmitBusy] = useState(false);
+  const proofRef = useRef({ code: '', token: '' });
+  const privateEpoch = useRef(0);
+  const pageOwner = useRef(null);
+  const trackedOwner = useRef(null);
+  const trackRequest = useRef(null);
+  const formEpoch = useRef(0);
+  const submitFlight = useRef(false);
+  const resubmitFlight = useRef(false);
+  const livePath = () => window.location.pathname + window.location.search + window.location.hash;
+  const normalizeProof = ({ code, token }) => ({ code: code.trim().toUpperCase(), token: /^[0-9a-fA-F]{12}$/.test(token.trim()) ? token.trim().toUpperCase() : '' });
+  const captureOwner = () => ({ page: pageOwner.current, epoch: privateEpoch.current, proof: normalizeProof(proofRef.current) });
+  const currentOwner = (owner) => Boolean(owner?.page && pageOwner.current === owner.page &&
+    owner.epoch === privateEpoch.current && owner.page.path === livePath() && document.visibilityState !== 'hidden' &&
+    owner.proof.code === normalizeProof(proofRef.current).code && owner.proof.token === normalizeProof(proofRef.current).token);
+  const validProof = ({ code, token }) => Boolean(code && /^[0-9A-F]{12}$/.test(token));
+  const invalidatePrivate = (clearProof = false) => {
+    privateEpoch.current++;
+    trackRequest.current?.abort();
+    trackRequest.current = null;
+    trackedOwner.current = null;
+    setTracked(null);
+    setResubmitVals({});
+    setReceipt(null);
+    setTrackBusy(false);
+    setTrackMessage('');
+    if (clearProof) {
+      proofRef.current = { code: '', token: '' };
+      setTrackCode('');
+      setTrackToken('');
+    }
+  };
+  const editProof = (name, value) => {
+    invalidatePrivate();
+    proofRef.current = { ...proofRef.current, [name]: value };
+    if (name === 'code') setTrackCode(value);
+    else setTrackToken(value);
+  };
+  useLayoutEffect(() => {
+    pageOwner.current = { key: routeOwner, path: livePath() };
+    invalidatePrivate(true);
+    formEpoch.current++;
+    setForm(null);
+    setValues({});
+    setFieldErrors({});
+    setSubmitterName('');
+    setSubmitterEmail('');
+    setError('');
+    return () => {
+      pageOwner.current = null;
+      privateEpoch.current++;
+      formEpoch.current++;
+      trackRequest.current?.abort();
+    };
+  }, [routeOwner]);
+  useEffect(() => {
+    const clear = () => invalidatePrivate(true);
+    const hidden = () => { if (document.visibilityState === 'hidden') clear(); };
+    window.addEventListener('pagehide', clear);
+    window.addEventListener('popstate', clear);
+    window.addEventListener('hashchange', clear);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', clear);
+      window.removeEventListener('popstate', clear);
+      window.removeEventListener('hashchange', clear);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, []);
 
   const loadForm = async (targetSlug) => {
     if (!targetSlug) return;
+    const epoch = ++formEpoch.current;
+    const owner = pageOwner.current;
+    const slug = targetSlug.trim().toLowerCase();
+    const current = () => owner && pageOwner.current === owner && owner.path === livePath() && epoch === formEpoch.current;
     setLoading(true);
     setError('');
-    setReceipt(null);
+    setForm(null);
     try {
-      const f = await apiFetch('/api/public/forms/' + encodeURIComponent(targetSlug.trim()));
+      const f = await apiFetch('/api/public/forms/' + encodeURIComponent(slug), { cache: 'no-store' });
+      if (!current()) return;
+      if (!f || f.publicSlug !== slug) throw new Error('Không xác minh được biểu mẫu hiện tại.');
       setForm(f);
       setValues({});
       setFieldErrors({});
     } catch (e) {
+      if (!current()) return;
       setForm(null);
       setError(e.message);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   };
 
@@ -50,7 +130,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
     const s = routeSlug || slugInput;
     setSlugInput(s);
     loadForm(s);
-  }, [routeSlug]);
+  }, [routeOwner]);
 
   useVinaPageExport({
     title: `Biểu mẫu Công khai: ${form?.title || slugInput}`,
@@ -84,7 +164,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
   }, [form, slugInput, submitterName, values]);
 
   const handleSubmit = async (saveAsDraft = false) => {
-    if (!form) return;
+    if (!form || submitFlight.current || !pageOwner.current || pageOwner.current.path !== livePath()) return;
     if (!submitterName.trim()) {
       setError('Vui lòng nhập Họ và tên người nộp hồ sơ.');
       return;
@@ -102,11 +182,16 @@ export default function PublicFormPage({ standalone = false, notify }) {
       return;
     }
 
+    const owner = captureOwner();
+    if (!currentOwner(owner)) return;
+    submitFlight.current = true;
     setSubmitting(true);
     setError('');
+    setReceipt(null);
     try {
       const res = await apiFetch(`/api/public/forms/${encodeURIComponent(form.publicSlug)}/submit`, {
         method: 'POST',
+        cache: 'no-store',
         body: JSON.stringify({
           submitterName,
           submitterEmail: submitterEmail || null,
@@ -115,52 +200,93 @@ export default function PublicFormPage({ standalone = false, notify }) {
           consentAccepted
         })
       });
+      if (!currentOwner(owner)) return;
+      if (!res || typeof res.submissionCode !== 'string' || !res.submissionCode ||
+          typeof res.trackingToken !== 'string' || !/^[0-9A-F]{12}$/.test(res.trackingToken))
+        throw new Error('Chưa xác minh được biên nhận. Không gửi lại tự động.');
+      invalidatePrivate();
+      proofRef.current = { code: res.submissionCode, token: res.trackingToken };
       setReceipt(res);
       setTrackCode(res.submissionCode);
-      setTrackToken(res.trackingToken || '');
+      setTrackToken(res.trackingToken);
       notify?.(true, `Đã nộp hồ sơ ${res.submissionCode} thành công!`);
     } catch (e) {
-      setError(e.message);
-      notify?.(false, e.message);
+      if (currentOwner(owner)) { setError(e.message); notify?.(false, e.message); }
     } finally {
+      submitFlight.current = false;
       setSubmitting(false);
     }
   };
 
   const handleTrack = async () => {
-    if (!trackCode.trim() || !trackToken.trim()) {
-      notify?.(false, 'Vui lòng nhập đầy đủ Mã hồ sơ và Mã tra cứu (TrackingToken).');
+    // A deliberate lookup replaces the previous private result, even A→B→A.
+    invalidatePrivate();
+    const owner = captureOwner();
+    if (!currentOwner(owner) || !validProof(owner.proof)) {
+      setTrackMessage('Nhập mã hồ sơ và mã tra cứu gồm 12 ký tự hệ thập lục phân.');
       return;
     }
+    const controller = new AbortController();
+    trackRequest.current = controller;
+    setTrackBusy(true);
     try {
-      const res = await apiFetch(
-        '/api/public/submissions/track/' + encodeURIComponent(trackCode.trim()) +
-        '?trackingToken=' + encodeURIComponent(trackToken.trim())
-      );
+      const res = await apiFetch('/api/public/submissions/track/' + encodeURIComponent(owner.proof.code), {
+        cache: 'no-store', redirect: 'error', _vcRefreshRetried: true, signal: controller.signal,
+        headers: { 'X-Tracking-Token': owner.proof.token }
+      });
+      if (!currentOwner(owner) || trackRequest.current !== controller) return;
+      if (!res || res.submissionCode !== owner.proof.code || typeof res.status !== 'string' ||
+          !Array.isArray(res.tasks) || !Array.isArray(res.fields) ||
+          !res.data || typeof res.data !== 'object' || Array.isArray(res.data))
+        throw new Error('Invalid tracking response');
+      trackedOwner.current = owner;
       setTracked(res);
-      setResubmitVals(res.data || {});
+      setResubmitVals(res.data);
     } catch (e) {
-      setTracked(null);
-      notify?.(false, e.message);
+      if (currentOwner(owner) && trackRequest.current === controller)
+        setTrackMessage('Không xác minh được hồ sơ và mã tra cứu. Vui lòng kiểm tra hoặc tra cứu lại.');
+    } finally {
+      if (currentOwner(owner) && trackRequest.current === controller) {
+        trackRequest.current = null;
+        setTrackBusy(false);
+      }
     }
   };
 
+  // Preserve the existing public resubmit action and data; no new authority.
   const handleResubmit = async () => {
-    if (!tracked) return;
+    const owner = trackedOwner.current;
+    if (!tracked || !currentOwner(owner) || tracked.submissionCode !== owner.proof.code ||
+        !['ReturnedForRevision', 'Draft'].includes(tracked.status) || resubmitFlight.current) return;
+    resubmitFlight.current = true;
+    setResubmitBusy(true);
     try {
-      await apiFetch(`/api/public/submissions/${encodeURIComponent(tracked.submissionCode)}/resubmit`, {
+      const res = await apiFetch('/api/public/submissions/' + encodeURIComponent(owner.proof.code) + '/resubmit', {
         method: 'POST',
-        body: JSON.stringify({ data: resubmitVals, note: 'Người nộp đã bổ sung đầy đủ thông tin', trackingToken: trackToken.trim() })
+        cache: 'no-store',
+        redirect: 'error',
+        _vcRefreshRetried: true,
+        headers: { 'X-Tracking-Token': owner.proof.token },
+        body: JSON.stringify({ data: resubmitVals, note: 'Người nộp đã bổ sung đầy đủ thông tin' })
       });
-      notify?.(true, `Đã nộp bổ sung hồ sơ ${tracked.submissionCode}.`);
-      handleTrack();
+      if (!currentOwner(owner)) return;
+      if (!res || res.submissionCode !== owner.proof.code || !Number.isSafeInteger(res.id) || res.id <= 0 ||
+          !Number.isSafeInteger(res.resubmitCount) || res.resubmitCount <= 0 || typeof res.status !== 'string')
+        throw new Error('Unverified resubmit response');
+      await handleTrack();
     } catch (e) {
-      notify?.(false, e.message);
+      if (currentOwner(owner)) {
+        invalidatePrivate();
+        setTrackMessage('Chưa xác minh được kết quả bổ sung. Tra cứu lại trước khi thực hiện tiếp; không tự gửi lại.');
+      }
+    } finally {
+      resubmitFlight.current = false;
+      setResubmitBusy(false);
     }
   };
 
   return (
-    <div style={standalone ? { maxWidth: 880, margin: '28px auto', padding: '0 16px' } : undefined}>
+    <div data-no-translate="true" style={standalone ? { maxWidth: 880, margin: '28px auto', padding: '0 16px' } : undefined}>
       {standalone && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -201,7 +327,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
         </div>
       )}
 
-      {receipt && (
+      {receipt && pageOwner.current?.path === livePath() && document.visibilityState !== "hidden" && (
         <div className="card" style={{ borderLeft: '5px solid var(--ok)', background: 'var(--ok-bg)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontWeight: 800, fontSize: 15 }}>
             <CheckCircle2 size={18} /> Đã tiếp nhận hồ sơ thành công!
@@ -297,13 +423,15 @@ export default function PublicFormPage({ standalone = false, notify }) {
             <div className="muted">Nhập mã hồ sơ (vd: SUB-2026-0004) để xem tiến độ duyệt hoặc nộp bổ sung khi bị trả sửa</div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input value={trackCode} onChange={(e) => setTrackCode(e.target.value)} placeholder="Mã hồ sơ (SUB-...)" />
-            <input value={trackToken} onChange={(e) => setTrackToken(e.target.value)} placeholder="Mã tra cứu (TrackingToken)" />
-            <button type="button" className="btn ghost sm" onClick={handleTrack}><Search size={14} /> Tra cứu</button>
+            <input value={trackCode} onChange={(e) => editProof("code", e.target.value)} placeholder="Mã hồ sơ (SUB-...)" />
+            <input type="password" autoComplete="off" value={trackToken} onChange={(e) => editProof("token", e.target.value)} placeholder="Mã tra cứu (TrackingToken)" />
+            <button type="button" className="btn ghost sm" disabled={trackBusy || resubmitBusy} onClick={handleTrack}><Search size={14} /> Tra cứu</button>
           </div>
         </div>
 
-        {tracked && (
+        {trackBusy && <div role="status" className="muted">Đang tra cứu hồ sơ...</div>}
+        {trackMessage && <div role="status" className="muted">{trackMessage}</div>}
+        {tracked && currentOwner(trackedOwner.current) && (
           <div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
               <strong className="mono">{tracked.submissionCode}</strong>
@@ -340,7 +468,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
                   onChange={setResubmitVals}
                   lookups={tracked.lookups || {}}
                 />
-                <button type="button" className="btn sm" style={{ marginTop: 10 }} onClick={handleResubmit}>
+                <button type="button" className="btn sm" style={{ marginTop: 10 }} disabled={resubmitBusy} onClick={handleResubmit}>
                   <Send size={14} /> {tracked.status === 'Draft' ? 'Gửi duyệt hồ sơ nháp' : 'Nộp bổ sung ngay'}
                 </button>
               </div>

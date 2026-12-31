@@ -1027,7 +1027,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 ToStatus = initialStatus,
                 ActorEmail = sub.SubmitterEmail ?? sub.SubmitterName,
                 ActorRole = "Submitter",
-                DetailJson = JsonSerializer.Serialize(new { formCode = f.Code, trackingToken, authorityRule = matchedRule?.RuleCode }),
+                DetailJson = JsonSerializer.Serialize(new { formCode = f.Code, authorityRule = matchedRule?.RuleCode }),
                 PayloadSha256 = payloadHash,
                 PrevHash = "GENESIS",
                 EntryHash = entryHash,
@@ -1056,32 +1056,47 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         };
     }
 
-    private static void ValidatePublicTrackingAccess(FormSubmission s, DynamicForm? f, string? trackingToken)
+    // Codes are unique only within an Org. The existing bearer capability,
+    // not ambient tenant selection or the first code hit, identifies the record.
+    private async Task<(FormSubmission Submission, DynamicForm Form)> ResolvePublicTrackingAsync(
+        string code, string? trackingToken, bool readOnly)
     {
-        if (f is null || !f.AllowPublicTracking)
-            throw new UnauthorizedAccessException("Biểu mẫu này không cho phép tra cứu hoặc bổ sung hồ sơ công khai.");
+        var denied = new UnauthorizedAccessException("Không thể xác minh hồ sơ và mã tra cứu.");
+        var normalizedCode = (code ?? "").Trim().ToUpperInvariant();
+        var rawToken = (trackingToken ?? "").Trim();
+        if (normalizedCode.Length == 0 || rawToken.Length != 12 ||
+            !rawToken.All(TrackingCapabilityProjection.IsHex))
+            throw denied;
 
-        var normalizedToken = (trackingToken ?? "").Trim().ToUpperInvariant();
-        if (string.IsNullOrWhiteSpace(normalizedToken) || string.IsNullOrWhiteSpace(s.TrackingTokenHash))
-            throw new UnauthorizedAccessException("Cần cung cấp mã tra cứu (TrackingToken) hợp lệ.");
+        var hash = Sha256Hex(rawToken.ToUpperInvariant());
+        IQueryable<FormSubmission> query = db.FormSubmissions;
+        if (readOnly) query = query.AsNoTracking();
+        var matches = await query.Where(s => s.SubmissionCode == normalizedCode &&
+                s.TrackingTokenHash != null && s.TrackingTokenHash.Trim().ToLower() == hash)
+            .Take(2).ToListAsync();
+        if (matches.Count != 1) throw denied;
+        var s = matches[0];
+        var stored = s.TrackingTokenHash!.Trim();
+        if (!string.Equals(s.SubmissionCode, normalizedCode, StringComparison.Ordinal) ||
+            s.OrgId == Guid.Empty || stored.Length != 64 ||
+            !stored.All(TrackingCapabilityProjection.IsHex) ||
+            !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(hash), Convert.FromHexString(stored)))
+            throw denied;
 
-        var providedBytes = Encoding.UTF8.GetBytes(Sha256Hex(normalizedToken));
-        var storedBytes = Encoding.UTF8.GetBytes(s.TrackingTokenHash.Trim().ToLowerInvariant());
-        if (providedBytes.Length != storedBytes.Length || !CryptographicOperations.FixedTimeEquals(providedBytes, storedBytes))
-            throw new UnauthorizedAccessException("Mã tra cứu (TrackingToken) không chính xác.");
+        IQueryable<DynamicForm> forms = db.DynamicForms;
+        if (readOnly) forms = forms.AsNoTracking();
+        var f = await forms.SingleOrDefaultAsync(x => x.Id == s.FormId && x.OrgId == s.OrgId);
+        if (f is null || !f.AllowPublicTracking) throw denied;
+        return (s, f);
     }
 
     public async Task<object?> TrackPublicSubmissionAsync(string code, string? trackingToken)
     {
-        code = (code ?? "").Trim().ToUpperInvariant();
-        var s = await db.FormSubmissions.AsNoTracking().FirstOrDefaultAsync(x => x.SubmissionCode == code);
-        if (s is null) return null;
-        var f = await db.DynamicForms.AsNoTracking().FirstOrDefaultAsync(x => x.Id == s.FormId);
-        ValidatePublicTrackingAccess(s, f, trackingToken);
+        var (s, f) = await ResolvePublicTrackingAsync(code, trackingToken, readOnly: true);
         var fields = f != null ? ParseSchema(f.SchemaJson) : [];
         var validationRules = f != null ? ParseValidationRules(f.ValidationRulesJson) : [];
         var lookups = f != null ? await HydrateLookupsAsync(f.OrgId, fields) : new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
-        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.SubmissionId == s.Id).OrderBy(t => t.StepNo)
+        var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == s.OrgId && t.SubmissionId == s.Id).OrderBy(t => t.StepNo)
             .Select(t => new { t.StepNo, t.StepName, t.Status, t.DueAt, t.ActedAt, t.DecisionNote }).ToListAsync();
         return new
         {
@@ -1092,7 +1107,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.Status,
             s.CurrentStepNo,
             s.TotalSteps,
-            s.ReviewNote,
+            ReviewNote = TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash),
             s.DueAt,
             s.SubmittedAt,
             s.ReviewedAt,
@@ -1100,18 +1115,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             validationRules,
             lookups,
             data = s.Status is "ReturnedForRevision" or "Draft" ? ParseData(s.DataJson) : new Dictionary<string, object?>(),
-            tasks
+            tasks = tasks.Select(t => new { t.StepNo, t.StepName, t.Status, t.DueAt, t.ActedAt, DecisionNote = TrackingCapabilityProjection.Redact(t.DecisionNote, s.TrackingTokenHash) })
         };
     }
 
     public async Task<object?> ResubmitPublicSubmissionAsync(string code, Dictionary<string, JsonElement> updatedData, string? note, string? trackingToken)
     {
-        code = (code ?? "").Trim().ToUpperInvariant();
-        var s = await db.FormSubmissions.FirstOrDefaultAsync(x => x.SubmissionCode == code);
-        if (s is null) return null;
-
-        var f = await db.DynamicForms.FirstOrDefaultAsync(x => x.Id == s.FormId);
-        ValidatePublicTrackingAccess(s, f, trackingToken);
+        var (s, f) = await ResolvePublicTrackingAsync(code, trackingToken, readOnly: false);
 
         if (s.Status is not ("ReturnedForRevision" or "Draft"))
             throw new InvalidOperationException($"Hồ sơ {s.SubmissionCode} ở trạng thái {s.Status}, không thể nộp bổ sung.");
@@ -1128,7 +1138,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         s.ResubmitCount += 1;
         s.ReviewNote = string.IsNullOrWhiteSpace(note) ? "Người nộp đã bổ sung hồ sơ" : note.Trim();
 
-        var prevRevNo = await db.SubmissionRevisions.Where(r => r.SubmissionId == s.Id).Select(r => (int?)r.VersionNo).MaxAsync() ?? 0;
+        var prevRevNo = await db.SubmissionRevisions.Where(r => r.OrgId == s.OrgId && r.SubmissionId == s.Id).Select(r => (int?)r.VersionNo).MaxAsync() ?? 0;
         db.SubmissionRevisions.Add(new SubmissionRevision
         {
             OrgId = s.OrgId,
@@ -1141,7 +1151,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             CreatedAt = now
         });
 
-        var hasTasks = await db.ApprovalTasks.AnyAsync(t => t.SubmissionId == s.Id);
+        var hasTasks = await db.ApprovalTasks.AnyAsync(t => t.OrgId == s.OrgId && t.SubmissionId == s.Id);
         if (fromStatus == "Draft" || !hasTasks)
         {
             if (f != null)
@@ -1165,7 +1175,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         else
         {
             s.Status = LevelReviewStatus(s.CurrentStepNo);
-            var curTask = await db.ApprovalTasks.FirstOrDefaultAsync(t => t.SubmissionId == s.Id && t.StepNo == Math.Max(1, s.CurrentStepNo));
+            var curTask = await db.ApprovalTasks.FirstOrDefaultAsync(t => t.OrgId == s.OrgId && t.SubmissionId == s.Id && t.StepNo == Math.Max(1, s.CurrentStepNo));
             if (curTask != null)
             {
                 curTask.Status = "Pending";
@@ -1237,7 +1247,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
                 s.SubmitterName, s.SubmitterEmail, s.Status,
                 s.CurrentStepNo, s.TotalSteps, s.Priority, s.DueAt,
                 s.NormalizedAmountVnd, s.CurrencyCode, s.ResubmitCount,
-                s.Reviewer, s.ReviewNote, s.SubmittedAt, s.ReviewedAt
+                s.Reviewer, ReviewNote = TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash), s.SubmittedAt, s.ReviewedAt
             };
         }).ToList();
 
@@ -1253,8 +1263,11 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         string schemaJson = f?.SchemaJson ?? "[]";
         if (s.FormVersionId.HasValue)
         {
-            var fv = await db.FormVersions.FirstOrDefaultAsync(v => v.Id == s.FormVersionId.Value);
-            if (fv != null) schemaJson = fv.SchemaJson;
+            if (f is null) return null;
+            var fv = await db.FormVersions.FirstOrDefaultAsync(v =>
+                v.Id == s.FormVersionId.Value && v.OrgId == s.OrgId && v.FormId == s.FormId);
+            if (fv is null) return null;
+            schemaJson = fv.SchemaJson;
         }
 
         var tasks = await db.ApprovalTasks.AsNoTracking().Where(t => t.OrgId == Org && t.SubmissionId == s.Id).OrderBy(t => t.StepNo).ToListAsync();
@@ -1271,32 +1284,43 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.SubmitterName, s.SubmitterEmail, s.Status,
             s.CurrentStepNo, s.TotalSteps, s.Priority, s.DueAt,
             s.NormalizedAmountVnd, s.CurrencyCode, s.ResubmitCount, s.PayloadSha256,
-            s.Reviewer, s.ReviewNote, s.VoidedBy, s.VoidReason, s.VoidedAt,
+            s.Reviewer, ReviewNote = TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash),
+            s.VoidedBy, VoidReason = TrackingCapabilityProjection.Redact(s.VoidReason, s.TrackingTokenHash), s.VoidedAt,
             s.SubmittedAt, s.ReviewedAt,
             returnedFields = string.IsNullOrWhiteSpace(s.ReturnedFieldsJson)
                 ? Array.Empty<string>()
                 : (JsonSerializer.Deserialize<string[]>(s.ReturnedFieldsJson, JsonOpts) ?? Array.Empty<string>()),
-            tasks,
-            auditTrail = audits.Select(a => new
+            tasks = tasks.Select(t => new
             {
-                a.Id,
-                a.OrgId,
-                a.SubmissionId,
-                a.Action,
-                a.FromStatus,
-                a.ToStatus,
-                a.ActorEmail,
-                a.ActorRole,
-                a.DetailJson,
-                note = ExtractAuditNote(a.DetailJson),
-                a.PayloadSha256,
-                a.PrevHash,
-                a.EntryHash,
-                a.CreatedAt
+                t.Id, t.OrgId, t.SubmissionId, t.StepNo, t.StepName, t.AssignedTo, t.DelegatedFrom, t.Status,
+                t.DueAt, t.ReminderSentAt, t.EscalatedAt, t.ActedBy, t.ActedAt,
+                DecisionNote = TrackingCapabilityProjection.Redact(t.DecisionNote, s.TrackingTokenHash), t.ReasonCode, t.CreatedAt
+            }),
+            auditTrail = audits.Select(a =>
+            {
+                var detail = ProjectAuditDetail(a.DetailJson, s.TrackingTokenHash);
+                return new
+                {
+                    a.Id,
+                    a.OrgId,
+                    a.SubmissionId,
+                    a.Action,
+                    a.FromStatus,
+                    a.ToStatus,
+                    a.ActorEmail,
+                    a.ActorRole,
+                    DetailJson = detail.DetailJson,
+                    note = detail.Note,
+                    a.PayloadSha256,
+                    a.PrevHash,
+                    a.EntryHash,
+                    a.CreatedAt
+                };
             }),
             revisions = revisions.Select(r => new
             {
-                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy, r.ChangeNote, r.PayloadSha256, r.CreatedAt
+                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy,
+                ChangeNote = TrackingCapabilityProjection.Redact(r.ChangeNote, s.TrackingTokenHash), r.PayloadSha256, r.CreatedAt
             })
         };
     }
@@ -1601,7 +1625,8 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             s.SubmissionCode,
             items = revs.Select(r => new
             {
-                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy, r.ChangeNote, r.PayloadSha256, r.CreatedAt
+                r.Id, r.VersionNo, data = ParseData(r.DataJson), r.ChangedBy,
+                ChangeNote = TrackingCapabilityProjection.Redact(r.ChangeNote, s.TrackingTokenHash), r.PayloadSha256, r.CreatedAt
             })
         };
     }
@@ -1645,12 +1670,13 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
     private object BuildSubResult(FormSubmission s) => new
     {
         s.Id, s.SubmissionCode, s.Status, s.CurrentStepNo, s.TotalSteps,
-        s.Reviewer, s.ReviewNote, s.DueAt, s.ReviewedAt, s.VoidedBy, s.VoidReason
+        s.Reviewer, ReviewNote = TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash),
+        s.DueAt, s.ReviewedAt, s.VoidedBy, VoidReason = TrackingCapabilityProjection.Redact(s.VoidReason, s.TrackingTokenHash)
     };
 
     private async Task AppendAuditAsync(FormSubmission s, string action, string fromStatus, string toStatus, string actorEmail, string actorRole, string? note)
     {
-        var prev = await db.AuditLogs.Where(a => a.SubmissionId == s.Id).OrderByDescending(a => a.Id).Select(a => a.EntryHash).FirstOrDefaultAsync() ?? "GENESIS";
+        var prev = await db.AuditLogs.Where(a => a.OrgId == s.OrgId && a.SubmissionId == s.Id).OrderByDescending(a => a.Id).Select(a => a.EntryHash).FirstOrDefaultAsync() ?? "GENESIS";
         var payloadHash = s.PayloadSha256 ?? Sha256Hex(s.DataJson);
         var entryHash = Sha256Hex($"{prev}|{s.SubmissionCode}|{action}|{toStatus}|{actorEmail}");
         db.AuditLogs.Add(new SubmissionAuditLog
@@ -1662,7 +1688,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             ToStatus = toStatus,
             ActorEmail = actorEmail,
             ActorRole = actorRole,
-            DetailJson = JsonSerializer.Serialize(new { note = note ?? "" }),
+            DetailJson = JsonSerializer.Serialize(new { note = TrackingCapabilityProjection.Redact(note ?? "", s.TrackingTokenHash) }),
             PayloadSha256 = payloadHash,
             PrevHash = prev,
             EntryHash = entryHash,
@@ -1670,26 +1696,42 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
         });
     }
 
-    private static string? ExtractAuditNote(string? detailJson)
+    // Legacy audit rows may contain a public tracking capability. Never return arbitrary audit JSON.
+    private static (string? DetailJson, string? Note) ProjectAuditDetail(string? detailJson, string? trackingTokenHash)
     {
-        if (string.IsNullOrWhiteSpace(detailJson)) return null;
+        if (string.IsNullOrWhiteSpace(detailJson) || detailJson.Length > TrackingCapabilityProjection.MaxChars) return (null, null);
         try
         {
             using var doc = JsonDocument.Parse(detailJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("note", out var noteEl) &&
-                noteEl.ValueKind == JsonValueKind.String)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object) return (null, null);
+
+            var capabilities = doc.RootElement.EnumerateObject()
+                .Where(p => p.Name.Equals("trackingToken", StringComparison.OrdinalIgnoreCase) &&
+                            p.Value.ValueKind == JsonValueKind.String)
+                .Select(p => p.Value.GetString()).Where(s => s is { Length: 12 } && s.All(TrackingCapabilityProjection.IsHex))
+                .Take(17).ToArray();
+            if (capabilities.Length > 16) return (null, null);
+            var safe = new Dictionary<string, string?>();
+            foreach (var key in new[] { "formCode", "authorityRule", "note" })
             {
-                var text = noteEl.GetString();
-                return string.IsNullOrWhiteSpace(text) ? null : text;
+                if (!doc.RootElement.TryGetProperty(key, out var value)) continue;
+                if (value.ValueKind == JsonValueKind.Null) { safe[key] = null; continue; }
+                if (value.ValueKind != JsonValueKind.String) continue;
+                var text = TrackingCapabilityProjection.Redact(value.GetString(), trackingTokenHash);
+                foreach (var capability in capabilities)
+                    text = text?.Replace(capability!, "[redacted]", StringComparison.OrdinalIgnoreCase);
+                safe[key] = text;
             }
+
+            safe.TryGetValue("note", out var note);
+            return (safe.Count == 0 ? null : JsonSerializer.Serialize(safe),
+                string.IsNullOrWhiteSpace(note) ? null : note);
         }
-        catch (JsonException ex)
+        catch (JsonException)
         {
-            Console.Error.WriteLine($"[MiniForm] FormService.ExtractAuditNote malformed detail JSON: {ex.Message}");
-            return null;
+            // Invalid stored JSON is not a reason to reveal it or include it in logs.
+            return (null, null);
         }
-        return null;
     }
 
     public async Task<(string FileName, byte[] Content)?> ExportFormCsvAsync(long formId)
@@ -1711,7 +1753,7 @@ public sealed class FormService(AppDbContext db, ITenantContext tenant) : IFormS
             var row = new List<string?>
             {
                 s.SubmissionCode, s.SubmitterName, s.SubmitterEmail, s.Status,
-                s.SubmittedAt.ToString("yyyy-MM-dd HH:mm"), s.Reviewer, s.ReviewNote
+                s.SubmittedAt.ToString("yyyy-MM-dd HH:mm"), s.Reviewer, TrackingCapabilityProjection.Redact(s.ReviewNote, s.TrackingTokenHash)
             };
             foreach (var fld in fields)
                 row.Add(data.TryGetValue(fld.Name, out var v) ? v?.ToString() ?? "" : "");

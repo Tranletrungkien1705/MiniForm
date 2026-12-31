@@ -332,8 +332,9 @@ app.MapGet("/api/public/forms/{slug}", async (string slug, IFormService svc) =>
     return f is null ? Results.NotFound(new { error = "Biểu mẫu không tồn tại hoặc chưa phát hành." }) : Results.Ok(f);
 }).AllowAnonymous();
 
-app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto dto, ClaimsPrincipal user, IFormService svc) =>
+app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto dto, ClaimsPrincipal user, HttpContext http, IFormService svc) =>
 {
+    http.Response.Headers.CacheControl = "no-store";
     try
     {
         var r = await svc.SubmitPublicFormAsync(slug, dto, user);
@@ -345,6 +346,7 @@ app.MapPost("/api/public/forms/{slug}/submit", async (string slug, SubmitFormDto
 
 app.MapGet("/api/public/submissions/track/{code}", async (string code, string? trackingToken, string? token, HttpContext http, IFormService svc) =>
 {
+    http.Response.Headers.CacheControl = "no-store";
     var resolvedToken = !string.IsNullOrWhiteSpace(trackingToken)
         ? trackingToken
         : !string.IsNullOrWhiteSpace(token)
@@ -361,6 +363,7 @@ app.MapGet("/api/public/submissions/track/{code}", async (string code, string? t
 
 app.MapPost("/api/public/submissions/{code}/resubmit", async (string code, ResubmitDto dto, string? trackingToken, string? token, HttpContext http, IFormService svc) =>
 {
+    http.Response.Headers.CacheControl = "no-store";
     var resolvedToken = !string.IsNullOrWhiteSpace(dto.TrackingToken)
         ? dto.TrackingToken
         : !string.IsNullOrWhiteSpace(trackingToken)
@@ -384,8 +387,9 @@ app.MapGet("/api/submissions", async (long? formId, string? status, string? q, i
     return Results.Ok(await svc.ListSubmissionsAsync(formId, status, q, page ?? 1, pageSize ?? 50, inboxFor, ActorOf(u), roles));
 }).RequireAuthorization();
 
-app.MapGet("/api/submissions/{id:long}", async (long id, IFormService svc) =>
+app.MapGet("/api/submissions/{id:long}", async (long id, HttpContext http, IFormService svc) =>
 {
+    http.Response.Headers.CacheControl = "no-store";
     var s = await svc.GetSubmissionAsync(id);
     return s is null ? Results.NotFound(new { error = "Không thấy hồ sơ." }) : Results.Ok(s);
 }).RequireAuthorization();

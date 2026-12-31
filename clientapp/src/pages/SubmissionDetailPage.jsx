@@ -37,7 +37,7 @@ export default function SubmissionDetailPage({ notify }) {
     try {
       setErr('');
       const [sub, delRes] = await Promise.all([
-        apiFetch(`/api/submissions/${id}`),
+        apiFetch(`/api/submissions/${id}`, { cache: 'no-store' }),
         apiFetch('/api/v1/masters/delegations?page=1&pageSize=50').catch(() => ({ items: [] }))
       ]);
       setDetail(sub);
