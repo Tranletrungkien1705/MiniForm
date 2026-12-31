@@ -5,6 +5,7 @@ import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
 import DynamicFormRenderer, { InlineMediaField, buildFormMediaSvgDataUrl, validateFormFields } from '../components/DynamicFormRenderer';
 import { StatusBadge } from '../components/StatusBadge';
 import { useVinaPageExport } from '../vinacore-ui';
+import './public-form-customer.css';
 
 export default function PublicFormPage({ standalone = false, notify }) {
   const { slug: routeSlug } = useParams();
@@ -286,14 +287,14 @@ export default function PublicFormPage({ standalone = false, notify }) {
   };
 
   return (
-    <div data-no-translate="true" style={standalone ? { maxWidth: 880, margin: '28px auto', padding: '0 16px' } : undefined}>
+    <div data-no-translate="true" className={standalone ? 'mf-public-customer' : undefined}>
       {standalone && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="mf-public-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+          <div className="mf-public-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div style={{ width: 34, height: 34, borderRadius: 9, background: 'var(--brand)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800 }}>MF</div>
             <div>
               <strong style={{ fontSize: 15 }}>Cổng Tiếp nhận Biểu mẫu Công khai MiniForm</strong>
-              <div className="muted">Không yêu cầu đăng nhập quản trị · Bảo mật NĐ 13/2023</div>
+              <div className="muted">Điền biểu mẫu hoặc tra cứu hồ sơ đã nộp.</div>
             </div>
           </div>
           <button type="button" className="btn ghost sm" onClick={() => navigate('/')}>
@@ -322,13 +323,13 @@ export default function PublicFormPage({ standalone = false, notify }) {
       )}
 
       {error && (
-        <div className="card" style={{ borderLeft: '4px solid var(--err)', background: 'var(--err-bg)', color: 'var(--err)', fontWeight: 600 }}>
+        <div className="card mf-public-error" role={standalone ? 'alert' : undefined} style={{ borderLeft: '4px solid var(--err)', background: 'var(--err-bg)', color: 'var(--err)', fontWeight: 600 }}>
           {error}
         </div>
       )}
 
       {receipt && pageOwner.current?.path === livePath() && document.visibilityState !== "hidden" && (
-        <div className="card" style={{ borderLeft: '5px solid var(--ok)', background: 'var(--ok-bg)' }}>
+        <div className="card mf-public-receipt" style={{ borderLeft: '5px solid var(--ok)', background: 'var(--ok-bg)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--ok)', fontWeight: 800, fontSize: 15 }}>
             <CheckCircle2 size={18} /> Đã tiếp nhận hồ sơ thành công!
           </div>
@@ -341,13 +342,13 @@ export default function PublicFormPage({ standalone = false, notify }) {
         </div>
       )}
 
-      <div className="card">
+      <div className="card mf-public-form" aria-busy={standalone ? loading || submitting : undefined}>
         {loading ? (
-          <div>Đang tải biểu mẫu...</div>
+          <div className="mf-public-loading" role={standalone ? 'status' : undefined}>Đang tải biểu mẫu...</div>
         ) : form ? (
           <>
-            <div className="card-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="card-header mf-public-document-head">
+              <div className="mf-public-document" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <img
                   src={form.thumbnailUrl || buildFormMediaSvgDataUrl(form.code || 'FORM', form.category || 'Biểu mẫu')}
                   alt={form.title || form.code}
@@ -363,17 +364,17 @@ export default function PublicFormPage({ standalone = false, notify }) {
                   {form.description && <div className="muted">{form.description}</div>}
                 </div>
               </div>
-              <span className="badge ok">Published</span>
+              <span className="badge ok">{standalone ? 'Đã phát hành' : 'Published'}</span>
             </div>
 
             <div className="form-grid" style={{ marginBottom: 12 }}>
               <div className="field-group">
-                <label>Họ và tên người nộp *</label>
-                <input value={submitterName} onChange={(e) => setSubmitterName(e.target.value)} placeholder="VD: Nguyễn Văn An" />
+                <label htmlFor={standalone ? 'mf-public-name' : undefined}>Họ và tên người nộp *</label>
+                <input id={standalone ? 'mf-public-name' : undefined} aria-required={standalone ? true : undefined} value={submitterName} onChange={(e) => setSubmitterName(e.target.value)} placeholder="VD: Nguyễn Văn An" />
               </div>
               <div className="field-group">
-                <label>Email liên hệ (nhận thông báo tiến độ)</label>
-                <input type="email" value={submitterEmail} onChange={(e) => setSubmitterEmail(e.target.value)} placeholder="email@congty.vn" />
+                <label htmlFor={standalone ? 'mf-public-email' : undefined}>Email liên hệ (nhận thông báo tiến độ)</label>
+                <input id={standalone ? 'mf-public-email' : undefined} type="email" value={submitterEmail} onChange={(e) => setSubmitterEmail(e.target.value)} placeholder="email@congty.vn" />
               </div>
             </div>
 
@@ -396,13 +397,13 @@ export default function PublicFormPage({ standalone = false, notify }) {
             </div>
 
             {form.requirePiiConsent && (
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 8, background: 'var(--surface-subtle)', border: '1px solid var(--border)', fontSize: 12.5, cursor: 'pointer' }}>
+              <label className="mf-public-consent" style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, padding: 10, borderRadius: 8, background: 'var(--surface-subtle)', border: '1px solid var(--border)', fontSize: 12.5, cursor: 'pointer' }}>
                 <input type="checkbox" checked={consentAccepted} onChange={(e) => setConsentAccepted(e.target.checked)} />
                 <span>Tôi đồng ý cho tổ chức xử lý dữ liệu cá nhân trong biểu mẫu này theo quy định Nghị định 13/2023/NĐ-CP.</span>
               </label>
             )}
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 16 }}>
+            <div className="mf-public-actions" style={{ display: 'flex', gap: 10, marginTop: 16 }}>
               <button type="button" className="btn" disabled={submitting} onClick={() => handleSubmit(false)}>
                 <Send size={15} /> {submitting ? 'Đang gửi...' : 'Nộp hồ sơ chính thức'}
               </button>
@@ -412,28 +413,30 @@ export default function PublicFormPage({ standalone = false, notify }) {
             </div>
           </>
         ) : (
-          <div className="muted">Không tìm thấy biểu mẫu công khai cho slug <code>{slugInput}</code>.</div>
+          <div className="muted mf-public-empty">{standalone && error ? <>Chưa mở được biểu mẫu. Xem thông báo bên trên.</> : <>Không tìm thấy biểu mẫu công khai cho slug <code>{slugInput}</code>.</>}</div>
         )}
       </div>
 
-      <div className="card">
-        <div className="card-header">
+      <div className="card mf-public-track" aria-busy={standalone ? trackBusy || resubmitBusy : undefined}>
+        <div className="card-header mf-public-track-head">
           <div>
             <h2 className="card-title">Tra cứu Tiến độ &amp; Bổ sung Hồ sơ</h2>
             <div className="muted">Nhập mã hồ sơ (vd: SUB-2026-0004) để xem tiến độ duyệt hoặc nộp bổ sung khi bị trả sửa</div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input value={trackCode} onChange={(e) => editProof("code", e.target.value)} placeholder="Mã hồ sơ (SUB-...)" />
-            <input type="password" autoComplete="off" value={trackToken} onChange={(e) => editProof("token", e.target.value)} placeholder="Mã tra cứu (TrackingToken)" />
+          <div className="mf-public-track-controls" style={standalone ? undefined : { display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {standalone && <label htmlFor="mf-public-track-code">Mã hồ sơ</label>}
+            <input id={standalone ? 'mf-public-track-code' : undefined} value={trackCode} onChange={(e) => editProof("code", e.target.value)} placeholder="Mã hồ sơ (SUB-...)" />
+            {standalone && <label htmlFor="mf-public-track-token">Mã tra cứu</label>}
+            <input id={standalone ? 'mf-public-track-token' : undefined} type="password" autoComplete="off" value={trackToken} onChange={(e) => editProof("token", e.target.value)} placeholder="Mã tra cứu (TrackingToken)" />
             <button type="button" className="btn ghost sm" disabled={trackBusy || resubmitBusy} onClick={handleTrack}><Search size={14} /> Tra cứu</button>
           </div>
         </div>
 
-        {trackBusy && <div role="status" className="muted">Đang tra cứu hồ sơ...</div>}
-        {trackMessage && <div role="status" className="muted">{trackMessage}</div>}
+        {trackBusy && <div role="status" className="muted mf-public-track-state">Đang tra cứu hồ sơ...</div>}
+        {trackMessage && <div role="status" className="muted mf-public-track-state">{trackMessage}</div>}
         {tracked && currentOwner(trackedOwner.current) && (
-          <div>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+          <div className="mf-public-track-result">
+            <div className="mf-public-track-identity" style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
               <strong className="mono">{tracked.submissionCode}</strong>
               <span>{tracked.formTitle}</span>
               <StatusBadge status={tracked.status} />
@@ -449,15 +452,15 @@ export default function PublicFormPage({ standalone = false, notify }) {
                 <InlineMediaField value={tracked.data.__mediaAttachments} readOnly fallbackCode={tracked.submissionCode} />
               </div>
             )}
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            <div className="mf-public-task-list" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               {(tracked.tasks || []).map((t) => (
-                <div key={t.stepNo} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
+                <div className="mf-public-task" key={t.stepNo} style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 12 }}>
                   Bước {t.stepNo}: <strong>{t.stepName}</strong> · <StatusBadge status={t.status} /> · <span className="muted">{fmtDate(t.actedAt || t.dueAt)}</span>
                 </div>
               ))}
             </div>
             {['ReturnedForRevision', 'Draft'].includes(tracked.status) && (
-              <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
+              <div className="mf-public-resubmit" style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand-border)', background: 'var(--brand-soft)' }}>
                 <strong style={{ display: 'block', marginBottom: 8 }}>
                   {tracked.status === 'Draft' ? 'Tiếp tục hoàn thiện bản nháp & Nộp hồ sơ' : 'Bổ sung lại thông tin & Gửi duyệt tiếp'}
                 </strong>
