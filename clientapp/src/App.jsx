@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { SuitePendingStage } from './components/suiteMotion.jsx';
 import './components/formMotion.css';
@@ -40,6 +40,16 @@ const DEFAULT_SESSION = {
   ssoPortalUrl: 'https://minisso-pw2f.onrender.com/portal'
 };
 
+// Only the native checked immutable session may own the staff assistant. This is a UI lifetime
+// boundary, not a replacement for backend authorization or an assertion about invisible cookie changes.
+const ownerText = value => typeof value === 'string' && value.length > 0 && value === value.trim();
+function formCopilotActor(session) {
+  if (session?.checked !== true || session.authenticated !== true || session.revoked === true ||
+    !ownerText(session.userId) || !ownerText(session.tenant) || !Array.isArray(session.roles) ||
+    !session.roles.length || !session.roles.every(ownerText) || session.roles.every(role => role.toLowerCase() === 'guest')) return null;
+  return JSON.stringify([session.userId, session.tenant, [...new Set(session.roles)].sort()]);
+}
+
 function AppShell() {
   const [session, setSession] = useState(DEFAULT_SESSION);
   const [orgs, setOrgs] = useState([]);
@@ -54,6 +64,28 @@ function AppShell() {
   });
   const location = useLocation();
   const isPublicShareRoute = location.pathname.startsWith('/f/') || location.pathname.startsWith('/public/');
+  const [copilotRevoked, setCopilotRevoked] = useState(false);
+  const copilotRevokedRef = useRef(false);
+  const copilotOwnerRef = useRef({ actor: null, epoch: 0 });
+  const copilotActor = copilotRevoked || copilotRevokedRef.current || isPublicShareRoute ? null : formCopilotActor(session);
+  if (copilotOwnerRef.current.actor !== copilotActor) {
+    copilotOwnerRef.current = { actor: copilotActor, epoch: copilotOwnerRef.current.epoch + 1 };
+  }
+  const copilotOwner = copilotOwnerRef.current;
+  const revokeCopilot = useCallback(() => {
+    copilotRevokedRef.current = true;
+    copilotOwnerRef.current = { actor: null, epoch: copilotOwnerRef.current.epoch + 1 };
+    setCopilotRevoked(true);
+  }, []);
+  // A same-key auth signal cannot reuse old session props. Native reload establishes the next owner.
+  useEffect(() => {
+    window.addEventListener('vina:auth-changed', revokeCopilot);
+    window.addEventListener('pagehide', revokeCopilot);
+    return () => {
+      window.removeEventListener('vina:auth-changed', revokeCopilot);
+      window.removeEventListener('pagehide', revokeCopilot);
+    };
+  }, [revokeCopilot]);
 
   const notify = useCallback((ok, msg) => {
     setToast({ ok, msg });
@@ -63,8 +95,9 @@ function AppShell() {
   const startSsoLogin = useCallback(() => {
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     const base = session?.ssoLoginUrl || '/api/auth/sso/login';
+    revokeCopilot();
     window.location.assign(`${base}?returnTo=${encodeURIComponent(returnTo)}`);
-  }, [session?.ssoLoginUrl]);
+  }, [session?.ssoLoginUrl, revokeCopilot]);
 
   const loadSession = useCallback(async () => {
     try {
@@ -128,13 +161,15 @@ function AppShell() {
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      revokeCopilot();
       setSession((s) => ({ ...s, authenticated: false }));
       notify(false, 'Phiên làm việc đã hết hạn. Vui lòng đăng nhập lại qua MiniSSO.');
     });
     loadSession();
-  }, [loadSession, notify]);
+  }, [loadSession, notify, revokeCopilot]);
 
   const handleLogout = async () => {
+    revokeCopilot();
     let ssoLogoutUrl = null;
     try {
       const res = await apiFetch('/api/auth/logout', { method: 'POST' });
@@ -154,6 +189,7 @@ function AppShell() {
 
   const handleSwitchOrg = async (orgId) => {
     if (!orgId) return;
+    revokeCopilot();
     try {
       await apiFetch(`/api/orgs/${orgId}/switch`, { method: 'POST' });
       window.location.reload();
@@ -234,8 +270,10 @@ function AppShell() {
         <div className={`toast ${toast.ok ? 'ok' : 'err'}`}>{toast.msg}</div>
       )}
 
-      <VinaCopilotDrawer
-        key={session.email || 'guest'}
+      {copilotOwner.actor && <VinaCopilotDrawer
+        key={copilotOwner.actor + ':' + copilotOwner.epoch}
+        persistLocalHistory={false}
+        historyActorUserId={session.userId}
         botName="FormCopilot"
         ssoLoginUrl="/api/auth/sso/login"
         providerLabel="Gemini 3.5 Flash AI"
@@ -248,12 +286,13 @@ function AppShell() {
         ]}
         welcomeMessage="Xin chào! Tôi là FormCopilot của MiniForm. Tôi hỗ trợ tra cứu hồ sơ chờ duyệt, tìm biểu mẫu động, kiểm tra điểm nghẽn SLA và duyệt/trả lại hồ sơ (luôn có Thẻ Xác Nhận trước khi ghi DB)."
         onActionConfirmed={(data) => {
+          if (copilotOwnerRef.current !== copilotOwner || !copilotOwner.actor || copilotRevokedRef.current) return;
           if (data?.entityCode) {
             setRefreshTick((v) => v + 1);
             notify(true, `FormCopilot đã xác nhận xử lý (${data.entityCode}).`);
           }
         }}
-      />
+      />}
     </>
   );
 }

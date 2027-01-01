@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { VinaSecureShadowHost } from './VinaSecureShadowHost.jsx';
 import { secureFetch } from '../security/vinaEdgeClient.js';
 
@@ -134,6 +134,32 @@ function pickPrompts(...candidates) {
 
 const ACTION_STATUS = { Confirmed: 'Đã thực hiện', Cancelled: 'Đã hủy', Expired: 'Đã quá hạn' };
 
+// Native history DTO has ActorUserId. Never infer identity from email or role labels.
+function historyRowsBelongToActor(rows, actorUserId) {
+  const keys = ['id', 'conversationId', 'actorUserId', 'role', 'content', 'toolName', 'createdAtUtc'];
+  return typeof actorUserId === 'string' && actorUserId.length > 0 && actorUserId === actorUserId.trim() &&
+    Array.isArray(rows) && rows.every(row => row && typeof row === 'object' && !Array.isArray(row) &&
+      Object.keys(row).length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(row, key)) && row.actorUserId === actorUserId &&
+      typeof row.id === 'string' && row.id.length > 0 && typeof row.conversationId === 'string' && row.conversationId.length > 0 &&
+      (row.role === 'user' || row.role === 'assistant') && typeof row.content === 'string' &&
+      (row.toolName === null || typeof row.toolName === 'string') && typeof row.createdAtUtc === 'string' && Number.isFinite(Date.parse(row.createdAtUtc))) && new Set(rows.map(row => row.id)).size === rows.length;
+}
+
+// Native /meta returns roles/authenticated, not identity. An optional explicit actor mismatch is denied.
+function historyMetaUsable(meta, actorUserId) {
+  if (!meta || meta.authenticated !== true || !Array.isArray(meta.actorRoles) || !meta.actorRoles.length ||
+    !meta.actorRoles.every(role => typeof role === 'string' && role.length > 0 && role === role.trim()) ||
+    meta.actorRoles.every(role => ['guest','locked','suspended','disabled','none'].includes(role.toLowerCase()))) return false;
+  return !Object.prototype.hasOwnProperty.call(meta, 'actorUserId') || meta.actorUserId === actorUserId;
+}
+
+function replaceOwnedHistory(previous, rows, welcomeMessage) {
+  const local = previous.filter(message => !message.historySnapshot);
+  const welcome = local.find(message => message.id === 'welcome') || { id: 'welcome', role: 'assistant', content: welcomeMessage };
+  return [welcome, ...rows.map(row => ({ id: 'history:' + row.id, role: row.role, content: row.content, media: null, historySnapshot: true })),
+    ...local.filter(message => message.id !== 'welcome')];
+}
+
 export function VinaCopilotDrawer({
   apiBase = '',
   botName = 'VinaCore Copilot',
@@ -145,6 +171,8 @@ export function VinaCopilotDrawer({
   ssoLoginUrl = null,
   defaultOpen = false,
   useClosedShadow = true,
+  persistLocalHistory = true,
+  historyActorUserId = null,
   edgeClient = null,
   onActionConfirmed = null,
   onClientAction = null,
@@ -152,6 +180,7 @@ export function VinaCopilotDrawer({
   const fetchFn = edgeClient?.fetch || secureFetch;
   const storageKey = `vc_copilot_v2::${String(botName || 'VinaCore').toLowerCase().replace(/\s+/g, '_')}`;
   const loadLocalCache = () => {
+    if (!persistLocalHistory) return null;
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey) : null;
       if (!raw) return null;
@@ -168,8 +197,15 @@ export function VinaCopilotDrawer({
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [authLocked, setAuthLocked] = useState(false);
-  const [conversationId, setConversationId] = useState(cachedInit?.conversationId || null);
-  const [meta, setMeta] = useState(null);
+  const [liveConversationId, setConversationId] = useState(cachedInit?.conversationId || null);
+  const [rawMeta, setMeta] = useState(null);
+  const historyOwnerRequired = historyActorUserId !== null;
+  const [historyReadState, setHistoryReadState] = useState(defaultOpen ? 'pending' : 'idle');
+  const [ownerMetaReadState, setOwnerMetaReadState] = useState(defaultOpen ? 'pending' : 'idle');
+  const [historyConversationId, setHistoryConversationId] = useState(null);
+  const historyGeneration = useRef(0);
+  const conversationId = liveConversationId || (historyOwnerRequired && historyReadState === 'ready' && ownerMetaReadState === 'ready' ? historyConversationId : null);
+  const meta = historyOwnerRequired && ownerMetaReadState !== 'ready' ? null : rawMeta;
   const [dynamicChips, setDynamicChips] = useState(null);
   const [messages, setMessages] = useState(
     cachedInit?.messages || [{ id: 'welcome', role: 'assistant', content: welcomeMessage }]
@@ -238,6 +274,7 @@ export function VinaCopilotDrawer({
   }, []);
 
   useEffect(() => {
+    if (!persistLocalHistory) return;
     try {
       if (typeof localStorage !== 'undefined' && messages.length > 0) {
         localStorage.setItem(
@@ -251,7 +288,7 @@ export function VinaCopilotDrawer({
     } catch (_err) {
       // Bỏ qua khi trình duyệt tắt localStorage hoặc hết dung lượng
     }
-  }, [messages, conversationId, storageKey]);
+  }, [messages, conversationId, storageKey, persistLocalHistory]);
 
   const buildHeaders = () => {
     const headers = { 'Content-Type': 'application/json' };
@@ -259,34 +296,108 @@ export function VinaCopilotDrawer({
     return headers;
   };
 
+  const clearImportedHistory = useCallback(() => {
+    setHistoryConversationId(null);
+    setLightboxImage(null);
+    setMessages(previous => replaceOwnedHistory(previous, [], welcomeMessage));
+  }, [welcomeMessage]);
+
+  const closeAssistant = useCallback(() => {
+    if (historyOwnerRequired) {
+      historyGeneration.current++;
+      setHistoryReadState('idle');
+      setOwnerMetaReadState('idle');
+      setMeta(null);
+      clearImportedHistory();
+    }
+    setOpen(false);
+  }, [historyOwnerRequired, clearImportedHistory]);
+
+  const toggleAssistant = useCallback(() => {
+    if (!historyOwnerRequired) {
+      setOpen(previous => !previous);
+      return;
+    }
+    if (open) { closeAssistant(); return; }
+    historyGeneration.current++;
+    setHistoryReadState('pending');
+    setOwnerMetaReadState('pending');
+    setMeta(null);
+    clearImportedHistory();
+    setOpen(true);
+  }, [historyOwnerRequired, open, closeAssistant, clearImportedHistory]);
+
+  // Also cover defaultOpen and same-owner native dependency changes before paint.
+  useLayoutEffect(() => {
+    if (!historyOwnerRequired || !open) return;
+    historyGeneration.current++;
+    setHistoryReadState('pending');
+    setOwnerMetaReadState('pending');
+    setMeta(null);
+    clearImportedHistory();
+  }, [open, apiBase, authToken, roleLabel, storageKey, welcomeMessage, persistLocalHistory, historyOwnerRequired, historyActorUserId, clearImportedHistory]);
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.altKey && (e.key === 'c' || e.key === 'C')) {
         e.preventDefault();
-        setOpen((prev) => !prev);
+        toggleAssistant();
       }
       if (e.key === 'Escape') {
         if (lightboxImage) {
           setLightboxImage(null);
         } else if (open) {
-          setOpen(false);
+          closeAssistant();
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, lightboxImage]);
+  }, [open, lightboxImage, toggleAssistant, closeAssistant]);
 
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
+    const generation = historyGeneration.current;
+    const isCurrent = () => active && (!historyOwnerRequired || historyGeneration.current === generation);
+    let ownerMetaAccepted = false;
+    let historyResult;
+    const holdOwnedHistory = () => {
+      setHistoryReadState('held');
+      clearImportedHistory();
+    };
+    const applyOwnedHistory = () => {
+      if (!isCurrent() || !ownerMetaAccepted || historyResult === undefined) return;
+      const rows = historyResult.rows;
+      if (!historyRowsBelongToActor(rows, historyActorUserId)) {
+        holdOwnedHistory();
+        return;
+      }
+      setHistoryConversationId(rows.length ? rows[rows.length - 1].conversationId : null);
+      setMessages(previous => replaceOwnedHistory(previous, rows, welcomeMessage));
+      setHistoryReadState(rows.length ? 'ready' : 'empty');
+    };
+    // Opted-out drawers never learn/reuse shared cookie GET cache for their native history.
+    const historyController = persistLocalHistory ? null : new AbortController();
+    const historyReadOptions = historyController ? { cache: 'no-store', redirect: 'error', _vcRefreshRetried: true, signal: historyController.signal } : {};
     fetchFn(`${apiBase}/api/v1/copilot/meta`, {
       headers: buildHeaders(),
       credentials: 'include',
+      ...historyReadOptions,
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (active && data) {
+        if (!isCurrent()) return;
+        if (historyOwnerRequired) {
+          if (!historyMetaUsable(data, historyActorUserId)) {
+            setOwnerMetaReadState('held');
+            holdOwnedHistory();
+            return;
+          }
+          ownerMetaAccepted = true;
+          setOwnerMetaReadState('ready');
+        }
+        if (data) {
           setMeta(data);
           const unauth =
             data.authenticated === false ||
@@ -296,7 +407,7 @@ export function VinaCopilotDrawer({
           setAuthLocked(unauth);
           if (unauth) {
             try {
-              localStorage.removeItem(storageKey);
+              if (persistLocalHistory) localStorage.removeItem(storageKey);
             } catch (_err) {
               // Bỏ qua lỗi xóa cache cục bộ
             }
@@ -318,18 +429,30 @@ export function VinaCopilotDrawer({
             });
           }
         }
+        if (historyOwnerRequired) applyOwnedHistory();
       })
       .catch((_err) => {
+        if (isCurrent() && historyOwnerRequired) {
+          setOwnerMetaReadState('held');
+          holdOwnedHistory();
+        }
         // Giữ nguyên trạng thái mặc định nếu endpoint meta chưa phản hồi
       });
 
     fetchFn(`${apiBase}/api/v1/copilot/history?limit=40`, {
       headers: buildHeaders(),
       credentials: 'include',
+      ...historyReadOptions,
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((rows) => {
-        if (!active || !Array.isArray(rows) || rows.length === 0) return;
+        if (!isCurrent()) return;
+        if (historyOwnerRequired) {
+          historyResult = { rows };
+          applyOwnedHistory();
+          return;
+        }
+        if (!Array.isArray(rows) || rows.length === 0) return;
         const latestCid = rows[rows.length - 1]?.conversationId || null;
         if (latestCid) setConversationId((prev) => prev || latestCid);
         setMessages((prev) => {
@@ -346,12 +469,17 @@ export function VinaCopilotDrawer({
         });
       })
       .catch((_err) => {
+        if (isCurrent() && historyOwnerRequired) {
+          historyResult = { rows: null };
+          applyOwnedHistory();
+        }
         // Giữ cache cục bộ nếu không tải được lịch sử DB
       });
     return () => {
       active = false;
+      historyController?.abort();
     };
-  }, [open, apiBase, authToken, roleLabel, storageKey, welcomeMessage, stopStreaming]);
+  }, [open, apiBase, authToken, roleLabel, storageKey, welcomeMessage, stopStreaming, persistLocalHistory, historyOwnerRequired, historyActorUserId, clearImportedHistory]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: streamingState ? 'auto' : 'smooth' });
@@ -368,7 +496,8 @@ export function VinaCopilotDrawer({
     actorRoles.every((r) =>
       ['guest', 'locked', 'suspended', 'disabled', 'none'].includes(String(r).toLowerCase())
     );
-  const copilotLocked = isGuestActor || hasNoRole;
+  const ownerGateBlocked = historyOwnerRequired && (ownerMetaReadState !== 'ready' || !['ready', 'empty'].includes(historyReadState));
+  const copilotLocked = isGuestActor || hasNoRole || ownerGateBlocked;
   const effectiveRole = actorRoles.length ? actorRoles.join(', ') : roleLabel;
   const effectiveProvider = meta?.activeProvider
     ? meta.activeProvider === 'gemini' || meta.activeProvider === 'gemini-gateway'
@@ -394,7 +523,7 @@ export function VinaCopilotDrawer({
       window.dispatchEvent(new CustomEvent('personalops:open-ai-video', { detail: actionData }));
     }
     onClientAction?.(actionData, rawResponse);
-    if (closeDrawer) setOpen(false);
+    if (closeDrawer) closeAssistant();
   };
 
   const sendPrompt = async (text) => {
@@ -417,7 +546,7 @@ export function VinaCopilotDrawer({
       if (res.status === 401) {
         setAuthLocked(true);
         try {
-          localStorage.removeItem(storageKey);
+          if (persistLocalHistory) localStorage.removeItem(storageKey);
         } catch (_err) {
           // Bỏ qua lỗi xóa cache
         }
@@ -485,7 +614,7 @@ export function VinaCopilotDrawer({
   };
 
   const handleConfirm = async (msgId, actionId) => {
-    if (busy) return;
+    if (busy || ownerGateBlocked) return;
     stopStreaming();
     setBusy(true);
     try {
@@ -537,7 +666,7 @@ export function VinaCopilotDrawer({
   };
 
   const handleCancel = async (msgId, actionId) => {
-    if (busy) return;
+    if (busy || ownerGateBlocked) return;
     stopStreaming();
     setBusy(true);
     try {
@@ -580,7 +709,7 @@ export function VinaCopilotDrawer({
       <button
         type="button"
         className="vc-copilot-fab"
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={toggleAssistant}
         aria-label={`Mở ${effectiveBotName} (Alt+C)`}
         title="Trợ lý AI Hành động (Alt+C)"
       >
@@ -593,7 +722,7 @@ export function VinaCopilotDrawer({
           <div
             className="vc-copilot-backdrop"
             aria-hidden="true"
-            onClick={() => setOpen(false)}
+            onClick={closeAssistant}
           />
           <section
             className="vc-copilot-drawer"
@@ -609,7 +738,7 @@ export function VinaCopilotDrawer({
                     <div className="vc-copilot-pills">
                       <span className="vc-pill">Vai trò: {effectiveRole}</span>
                       <span className="vc-pill">{effectiveProvider}</span>
-                      {meta?.authorizedApiCount > 0 ? (
+                      {(!historyOwnerRequired || !copilotLocked) && meta?.authorizedApiCount > 0 ? (
                         <button
                           type="button"
                           className="vc-pill"
@@ -638,14 +767,16 @@ export function VinaCopilotDrawer({
                         background: 'rgba(255,255,255,0.12)',
                         color: '#fff',
                       }}
+                      disabled={historyOwnerRequired && copilotLocked}
                       onClick={() => {
                         stopStreaming();
                         setConversationId(null);
+                        if (historyOwnerRequired) setHistoryConversationId(null);
                         setDynamicChips(null);
                         setExpandedPdfs({});
                         setMessages([{ id: 'welcome', role: 'assistant', content: welcomeMessage }]);
                         try {
-                          localStorage.removeItem(storageKey);
+                          if (persistLocalHistory) localStorage.removeItem(storageKey);
                         } catch (_err) {
                           // Bỏ qua lỗi xóa cache
                         }
@@ -658,7 +789,7 @@ export function VinaCopilotDrawer({
                       type="button"
                       className="vc-sidebar-close"
                       style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                      onClick={() => setOpen(false)}
+                      onClick={closeAssistant}
                       aria-label="Đóng Copilot"
                     >
                       ✕
@@ -669,7 +800,15 @@ export function VinaCopilotDrawer({
             </header>
 
             <div className="vc-copilot-messages">
-              {copilotLocked ? (
+              {ownerGateBlocked ? (
+                <div className="vc-msg vc-msg-bot" role="status" style={{ fontSize: '12.5px' }}>
+                  {ownerMetaReadState === 'held'
+                    ? 'Chưa xác minh được phiên Copilot hiện tại. Đóng và mở lại sau khi kiểm tra đăng nhập.'
+                    : historyReadState === 'held'
+                      ? 'Chưa xác minh được lịch sử của phiên hiện tại. Không hiển thị lịch sử chưa xác minh.'
+                      : 'Đang xác minh phiên Copilot và lịch sử hiện tại…'}
+                </div>
+              ) : copilotLocked ? (
                 <div
                   className="vc-msg vc-msg-bot"
                   style={{ borderColor: '#fca5a5', background: '#fef2f2', color: '#7f1d1d' }}
@@ -691,12 +830,12 @@ export function VinaCopilotDrawer({
                   </div>
                 </div>
               ) : (
-                messages.map((m) => {
+                messages.filter(m => !historyOwnerRequired || !m.historySnapshot || historyReadState === 'ready').map((m) => {
                   const isThisStreaming = Boolean(streamingState && streamingState.msgId === m.id);
                   const visibleText = isThisStreaming
                     ? String(m.content || '').slice(0, streamingState.shownLen)
                     : m.content;
-                  const mediaItems = m.role === 'assistant' ? extractMessageMedia(m) : [];
+                  const mediaItems = m.role === 'assistant' && (!historyOwnerRequired || !m.historySnapshot) ? extractMessageMedia(m) : [];
                   const imageItems = mediaItems.filter((item) => item.kind === 'image');
                   const pdfItems = mediaItems.filter((item) => item.kind === 'pdf');
                   const videoItems = mediaItems.filter((item) => item.kind === 'video');
@@ -972,12 +1111,14 @@ export function VinaCopilotDrawer({
                 type="text"
                 className="vc-input"
                 style={{ flex: 1, minWidth: 0 }}
-                value={input}
+                value={ownerGateBlocked ? '' : input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder={
-                  copilotLocked
-                    ? 'Vui lòng đăng nhập MiniSSO để dùng Copilot...'
-                    : 'Nhập lệnh hoặc câu hỏi tiếng Việt...'
+                  ownerGateBlocked
+                    ? 'Chưa xác minh phiên Copilot...'
+                    : copilotLocked
+                      ? 'Vui lòng đăng nhập MiniSSO để dùng Copilot...'
+                      : 'Nhập lệnh hoặc câu hỏi tiếng Việt...'
                 }
                 disabled={busy || copilotLocked}
                 aria-label="Nhập nội dung chat Copilot"
@@ -1003,7 +1144,7 @@ export function VinaCopilotDrawer({
             </form>
           </section>
 
-          {lightboxImage ? (
+          {!ownerGateBlocked && lightboxImage ? (
             <div
               className="vc-copilot-lightbox"
               role="dialog"
