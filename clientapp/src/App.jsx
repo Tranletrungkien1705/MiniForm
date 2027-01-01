@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { ClipboardList } from 'lucide-react';
+import { SuitePendingStage } from './components/suiteMotion.jsx';
+import './components/formMotion.css';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, setUnauthorizedHandler } from './api';
 import Layout from './components/Layout';
@@ -168,9 +171,7 @@ function AppShell() {
           <Route path="/public/:slug" element={<PublicFormPage standalone notify={notify} />} />
         </Routes>
       ) : !session.checked || (!session.authenticated && (!ssoError || ssoRetrying)) ? (
-        <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#e2e8f0', padding: 24, textAlign: 'center' }}>
-          <div style={{ fontWeight: 600, fontSize: 15 }}>Đang đồng bộ phiên đăng nhập tập trung MiniSSO...</div>
-        </div>
+        <SuitePendingStage label="Đang đồng bộ phiên đăng nhập tập trung MiniSSO..." brand="MiniForm" scene="session" full className="form-pending" />
       ) : !session.authenticated ? (
         <div style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: '#0f172a', padding: 16 }}>
             <div className="card" style={{ maxWidth: 460, width: '100%', margin: 0, textAlign: 'center', padding: 28 }}>
@@ -180,7 +181,7 @@ function AppShell() {
                   display: 'grid', placeItems: 'center', fontWeight: 800, fontSize: 18, margin: '0 auto 14px'
                 }}
               >
-                MF
+                <ClipboardList size={28} aria-hidden="true" />
               </div>
               <h2 style={{ margin: '0 0 8px', fontSize: 19, fontWeight: 800 }}>
                 MiniForm Enterprise

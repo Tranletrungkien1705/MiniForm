@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { FormInlineBusy } from '../components/suiteMotion.jsx';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash2, ArrowUp, ArrowDown, Save, CheckCircle, Eye, GripVertical, ShieldCheck } from 'lucide-react';
 import { apiFetch, exportTablePdf, exportTableXlsx, isManager } from '../api';
@@ -306,7 +307,7 @@ export default function FormDesignerPage({ notify, session }) {
   }, [code, title, fields]);
 
   return (
-    <div className="DesignerGrid">
+    <div className="DesignerGrid form-workspace" aria-busy={saving}>
       <div>
         <div className="card">
           <div className="card-header">
@@ -314,7 +315,8 @@ export default function FormDesignerPage({ notify, session }) {
               <h2 className="card-title">{isEdit ? `Chỉnh sửa Biểu mẫu ${code}` : 'Trình Thiết kế Biểu mẫu Động'}</h2>
               <div className="muted">Cấu hình trường, regex kiểm tra hợp lệ, điều kiện ẩn/hiện &amp; quy trình duyệt đa cấp</div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div className="form-action-slot">
+              <FormInlineBusy active={saving} label="Đang lưu biểu mẫu…" />
               <button type="button" className="btn ghost sm" disabled={saving} onClick={() => saveForm(false)}>
                 <Save size={14} /> {isEdit ? 'Lưu Phiên bản mới' : 'Lưu Nháp'}
               </button>
@@ -419,6 +421,7 @@ export default function FormDesignerPage({ notify, session }) {
             {fields.map((f, idx) => (
               <div
                 key={idx}
+                className="form-designer-step"
                 draggable
                 onDragStart={() => setDragIdx(idx)}
                 onDragOver={(e) => e.preventDefault()}
@@ -434,9 +437,9 @@ export default function FormDesignerPage({ notify, session }) {
                     <GripVertical size={14} color="var(--text-muted)" /> #{idx + 1} · {f.name || '(tự sinh mã khóa)'}
                   </strong>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <button type="button" className="btn ghost xs" disabled={idx === 0} onClick={() => moveField(idx, -1)}><ArrowUp size={12} /></button>
-                    <button type="button" className="btn ghost xs" disabled={idx === fields.length - 1} onClick={() => moveField(idx, 1)}><ArrowDown size={12} /></button>
-                    <button type="button" className="btn danger xs" disabled={fields.length <= 1} onClick={() => setFields((p) => p.filter((_, i) => i !== idx))}><Trash2 size={12} /></button>
+                    <button type="button" className="btn ghost xs" disabled={idx === 0} aria-label="Di chuyển trường lên" onClick={() => moveField(idx, -1)}><ArrowUp size={12} /></button>
+                    <button type="button" className="btn ghost xs" disabled={idx === fields.length - 1} aria-label="Di chuyển trường xuống" onClick={() => moveField(idx, 1)}><ArrowDown size={12} /></button>
+                    <button type="button" className="btn danger xs" disabled={fields.length <= 1} aria-label="Xóa trường" onClick={() => setFields((p) => p.filter((_, i) => i !== idx))}><Trash2 size={12} /></button>
                   </div>
                 </div>
 

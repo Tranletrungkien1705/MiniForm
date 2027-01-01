@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SuitePendingStage } from '../components/suiteMotion.jsx';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate, fmtVnd } from '../api';
 import { StatusBadge } from '../components/StatusBadge';
@@ -16,7 +17,7 @@ const dayKey = (d) => new Date(d).toLocaleDateString('sv-SE');
 function Block({ of, state, retry, height = 90, children }) {
   const broken = of.filter((k) => state.failed[k]);
   if (broken.length) return <p className="pf-failed" role="alert">Không tải được phần này. <button type="button" onClick={() => broken.forEach(retry)}>Thử lại</button></p>;
-  if (of.some((k) => !state.data[k])) return <div className="pf-skel" style={{ height }} role="status" aria-label="Đang tải" />;
+  if (of.some((k) => !state.data[k])) return <div style={{ minHeight: height }}><SuitePendingStage compact scene="document" label={of.includes('recent') ? 'Đang tải phản hồi' : 'Đang tải hồ sơ'} className="pf-wait" /></div>;
   return children();
 }
 

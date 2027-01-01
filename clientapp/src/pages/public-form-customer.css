@@ -47,3 +47,20 @@
 .mf-public-customer .field-group>div:has(>div>input[type="file"]){grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
 .mf-public-customer .field-group>div:has(>div>input[type="file"])>div{min-width:0;max-width:100%}
 .mf-public-customer input[type="file"]{width:100%;min-width:0;max-width:100%;min-height:45px}
+
+/* Customer paper intake: retain the connected form/track layout and true statuses. */
+.mf-public-customer{--mfc-paper:#fffdf8;--mfc-line:#e0d9d2;--mfc-ink:#302833;--mfc-sub:#63596b;--mfc-accent:#78406f}
+@media(prefers-color-scheme:dark){.mf-public-customer{--mfc-paper:var(--surface,#fff);--mfc-line:var(--border,#e0d9d2);--mfc-ink:var(--text,#302833);--mfc-sub:var(--text-secondary,#63596b);--mfc-accent:var(--brand,#903d8b)}}
+.mf-public-customer .mf-public-form{background:var(--mfc-paper);box-shadow:0 8px 28px -24px #302833}
+.mf-public-customer .mf-public-track{background:color-mix(in srgb,var(--mfc-accent) 4%,var(--mfc-paper))}
+.mf-public-customer .mf-public-document-head{border-bottom:2px solid var(--mfc-line)}
+.mf-public-customer .mf-public-brand>div:first-child{background:#382938!important;color:#fff8fc!important}
+.mf-public-customer .mf-public-loading.suite-wait{min-height:160px;justify-content:start;padding:20px 4px;background:transparent}
+.mf-public-customer .mf-public-loading.suite-wait::before{display:none}
+.mf-public-customer .mf-public-actions .form-inline-busy{flex:0 0 100%;min-height:24px}
+.mf-public-customer .mf-public-actions .btn:first-of-type{min-inline-size:min(100%,210px)}
+.mf-public-customer .form-track-status{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+.mf-public-customer .form-track-status > *{grid-area:1/1;min-width:0}
+.mf-public-customer .form-resubmit-status{min-height:24px;margin-top:8px}
+@media(max-width:480px){.mf-public-customer .mf-public-actions .form-inline-busy{flex-basis:auto;width:100%}}
+.mf-public-customer[data-form-motion="off"] :is(button,.btn){transition:none!important;animation:none!important}

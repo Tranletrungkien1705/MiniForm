@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSuiteChrome, useSuiteMotionPolicy } from './suiteMotion.jsx';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Globe, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck
+  Globe, FileSpreadsheet, Printer, LogOut, LogIn, ShieldCheck, ClipboardList
 } from 'lucide-react';
 import {
   useVinaPageExportContext,
@@ -64,6 +65,8 @@ const EXPORT_ROUTE_PREFIXES = [
 ];
 
 export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, onSwitchOrg, notify, children }) {
+  const chromeRef = useSuiteChrome();
+  const motionPolicy = useSuiteMotionPolicy();
   const location = useLocation();
   const navigate = useNavigate();
   const [exporting, setExporting] = useState('');
@@ -120,11 +123,12 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
   const ssoAuthority = session?.ssoAuthority || 'https://minisso-pw2f.onrender.com';
 
   return (
-    <div className="vsky-shell">
+    <div ref={chromeRef} className="vsky-shell form-motion-root" data-suite-motion-root="" data-form-motion={(motionPolicy & 2) ? "on" : "off"}>
       <VinaSkyTopbar
         brandName="MiniForm"
         brandSub="Enterprise"
         brandMark="MF"
+        brandIcon={<ClipboardList size={21} strokeWidth={1.9} aria-hidden="true" />}
         onBrandClick={() => navigate('/')}
         groups={topbarGroups}
         activePath={location.pathname}
@@ -132,7 +136,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         showAppSwitcher={true}
         rightSlot={(
           <>
-            <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn mf-top-btn-public" title="Mở thử biểu mẫu công khai">
+            <NavLink to="/f/de-nghi-tam-ung" className="mf-top-btn mf-top-btn-public" aria-label="Biểu mẫu công khai" title="Mở thử biểu mẫu công khai">
               <Globe size={15} strokeWidth={1.85} aria-hidden="true" />
               <span className="mf-btn-text">Biểu mẫu công khai</span>
             </NavLink>
@@ -144,6 +148,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
                 <button
                   type="button"
                   className="mf-top-btn mf-top-user"
+                  aria-label="Thông tin tài khoản và tổ chức MiniSSO"
                   onClick={() => setAccountOpen(true)}
                   title="Thông tin tài khoản & Tổ chức MiniSSO"
                 >
@@ -152,7 +157,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
                     {session.tenant ? `[${session.tenant}] ` : ''}{session.name || session.email || 'Tài khoản'}
                   </span>
                 </button>
-                <button type="button" className="mf-top-btn" onClick={onLogout} title="Đăng xuất SSO">
+                <button type="button" className="mf-top-btn mf-top-logout" aria-label="Đăng xuất SSO" onClick={onLogout} title="Đăng xuất SSO">
                   <LogOut size={15} strokeWidth={1.85} aria-hidden="true" />
                   <span className="mf-btn-text">Đăng xuất</span>
                 </button>
@@ -167,7 +172,7 @@ export default function Layout({ session, orgs = [], onStartSsoLogin, onLogout, 
         )}
       />
 
-      <main className="vsky-main">
+      <main className="vsky-main form-management">
         <div className="mf-subbar no-print">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span className="muted">MiniForm</span>

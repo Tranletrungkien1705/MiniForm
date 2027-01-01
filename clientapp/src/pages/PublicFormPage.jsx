@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { SuitePendingStage, FormInlineBusy, useSuiteChrome, useSuiteMotionPolicy } from '../components/suiteMotion.jsx';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
-import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft } from 'lucide-react';
+import { CheckCircle2, Globe, Search, Send, Save, ArrowLeft, ClipboardList } from 'lucide-react';
 import { apiFetch, exportTablePdf, exportTableXlsx, fmtDate } from '../api';
 import DynamicFormRenderer, { InlineMediaField, buildFormMediaSvgDataUrl, validateFormFields } from '../components/DynamicFormRenderer';
 import { StatusBadge } from '../components/StatusBadge';
@@ -8,6 +9,8 @@ import { useVinaPageExport } from '../vinacore-ui';
 import './public-form-customer.css';
 
 export default function PublicFormPage({ standalone = false, notify }) {
+  const publicRef = useSuiteChrome();
+  const motionPolicy = useSuiteMotionPolicy();
   const { slug: routeSlug } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -287,11 +290,11 @@ export default function PublicFormPage({ standalone = false, notify }) {
   };
 
   return (
-    <div data-no-translate="true" className={standalone ? 'mf-public-customer' : undefined}>
+    <div ref={standalone ? publicRef : undefined} data-no-translate="true" className={standalone ? 'mf-public-customer' : undefined} data-form-motion={standalone ? ((motionPolicy & 2) ? "on" : "off") : undefined}>
       {standalone && (
         <div className="mf-public-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
           <div className="mf-public-brand" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div style={{ width: 34, height: 34, borderRadius: 9, background: 'var(--brand)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800 }}>MF</div>
+            <div style={{ width: 34, height: 34, borderRadius: 9, background: 'var(--brand)', color: '#fff', display: 'grid', placeItems: 'center', fontWeight: 800 }}><ClipboardList size={21} aria-hidden="true" /></div>
             <div>
               <strong style={{ fontSize: 15 }}>Cổng Tiếp nhận Biểu mẫu Công khai MiniForm</strong>
               <div className="muted">Điền biểu mẫu hoặc tra cứu hồ sơ đã nộp.</div>
@@ -344,7 +347,7 @@ export default function PublicFormPage({ standalone = false, notify }) {
 
       <div className="card mf-public-form" aria-busy={standalone ? loading || submitting : undefined}>
         {loading ? (
-          <div className="mf-public-loading" role={standalone ? 'status' : undefined}>Đang tải biểu mẫu...</div>
+          <SuitePendingStage compact scene="document" label="Đang tải biểu mẫu..." className="mf-public-loading form-pending" />
         ) : form ? (
           <>
             <div className="card-header mf-public-document-head">
@@ -404,10 +407,11 @@ export default function PublicFormPage({ standalone = false, notify }) {
             )}
 
             <div className="mf-public-actions" style={{ display: 'flex', gap: 10, marginTop: 16 }}>
-              <button type="button" className="btn" disabled={submitting} onClick={() => handleSubmit(false)}>
+               <FormInlineBusy active={submitting} label="Đang gửi hồ sơ..." />
+              <button type="button" className="btn" disabled={submitting} aria-busy={submitting} onClick={() => handleSubmit(false)}>
                 <Send size={15} /> {submitting ? 'Đang gửi...' : 'Nộp hồ sơ chính thức'}
               </button>
-              <button type="button" className="btn ghost" disabled={submitting} onClick={() => handleSubmit(true)}>
+              <button type="button" className="btn ghost" disabled={submitting} aria-busy={submitting} onClick={() => handleSubmit(true)}>
                 <Save size={15} /> Lưu nháp (Draft)
               </button>
             </div>
@@ -432,8 +436,9 @@ export default function PublicFormPage({ standalone = false, notify }) {
           </div>
         </div>
 
-        {trackBusy && <div role="status" className="muted mf-public-track-state">Đang tra cứu hồ sơ...</div>}
-        {trackMessage && <div role="status" className="muted mf-public-track-state">{trackMessage}</div>}
+        <div className="mf-public-track-state form-track-status"><FormInlineBusy active={trackBusy} label="Đang tra cứu hồ sơ..." />
+          {trackMessage && !trackBusy && <div role="status" className="muted form-track-message">{trackMessage}</div>}
+        </div>
         {tracked && currentOwner(trackedOwner.current) && (
           <div className="mf-public-track-result">
             <div className="mf-public-track-identity" style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
@@ -471,7 +476,8 @@ export default function PublicFormPage({ standalone = false, notify }) {
                   onChange={setResubmitVals}
                   lookups={tracked.lookups || {}}
                 />
-                <button type="button" className="btn sm" style={{ marginTop: 10 }} disabled={resubmitBusy} onClick={handleResubmit}>
+                <div className="form-resubmit-status"><FormInlineBusy active={resubmitBusy} label="Đang gửi bổ sung hồ sơ..." /></div>
+                <button type="button" className="btn sm" style={{ marginTop: 10 }} disabled={resubmitBusy} aria-busy={resubmitBusy} onClick={handleResubmit}>
                   <Send size={14} /> {tracked.status === 'Draft' ? 'Gửi duyệt hồ sơ nháp' : 'Nộp bổ sung ngay'}
                 </button>
               </div>

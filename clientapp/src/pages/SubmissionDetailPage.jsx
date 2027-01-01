@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { SuitePendingStage, FormInlineBusy } from '../components/suiteMotion.jsx';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, CheckCircle2, RotateCcw, XCircle, AlertTriangle, Printer,
@@ -171,13 +172,13 @@ export default function SubmissionDetailPage({ notify }) {
   }
 
   if (!detail) {
-    return <div className="card"><div className="muted">Đang tải không gian làm việc chi tiết hồ sơ...</div></div>;
+    return <SuitePendingStage scene="document" label="Đang tải không gian làm việc chi tiết hồ sơ..." className="form-pending" />;
   }
 
   const returnedSet = new Set(detail.returnedFields || []);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="form-workspace form-review" aria-busy={acting} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {/* Header Banner */}
       <div className="card" style={{ marginBottom: 0 }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
@@ -256,7 +257,7 @@ export default function SubmissionDetailPage({ notify }) {
               <span className="badge warn">Đã đánh dấu {selectedReturnFields.length} trường cần người nộp sửa lại</span>
             )}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10, marginBottom: 10 }}>
+          <div className="form-review-note" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 10, marginBottom: 10 }}>
             <textarea
               rows={2}
               value={note}
@@ -273,7 +274,8 @@ export default function SubmissionDetailPage({ notify }) {
               </select>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div className="form-action-slot" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <FormInlineBusy active={acting} label="Đang xử lý hồ sơ…" />
             {detail.status === 'Draft' && (
               <button type="button" className="btn sm" disabled={acting} onClick={() => performAction('Submit')}>
                 <Send size={14} /> Nộp trình duyệt

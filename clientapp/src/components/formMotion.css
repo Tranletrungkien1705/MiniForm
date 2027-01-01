@@ -1,0 +1,77 @@
+/* MiniForm Enterprise: ink/plum administration, quiet ivory document counter. */
+.form-motion-root[data-suite-motion-root], .form-pending, .mf-public-customer {
+ --suite-chrome:#302537; --suite-hover:#59435c; --suite-chrome-ink:#fff8fc;
+ --suite-rim:#927b92; --suite-focus:#f5d9a7; --suite-focus-light:#78406f; --suite-press:#d5b4c5;
+ --suite-sheen:rgba(248,209,229,.19); --suite-action-sheen:rgba(158,84,144,.14);
+ --suite-paper:#faf5f8; --suite-ink:#322737; --suite-muted:#66536a; --suite-line:#e2d5df;
+ --suite-wait-track:#d9c3d5; --suite-wait-accent:#903d8b;
+ --suite-boot-background:linear-gradient(120deg,#241a2a,#493449); --suite-boot-ink:#fff8fc;
+ --suite-boot-rim:#b292ae; --suite-boot-accent:#f0cc95; --suite-boot-muted:#f1e2ef;
+}
+.form-motion-root > .form-management{background:#f5f1f5}
+.form-motion-root .mf-subbar{border-radius:0;border:0;border-block-end:1px solid #d5c6d7;background:#fdf9fc;margin-bottom:16px;padding-inline:clamp(10px,2vw,24px)}
+.form-motion-root .mf-content{min-width:0;max-width:100%;overflow-wrap:anywhere}
+html body .form-motion-root[data-suite-motion-root] .vsky-topbar :is(.mf-top-btn,.vc-tb-btn) {color:var(--suite-chrome-ink);background:#47324c;border-color:#927b92}
+html body .form-motion-root[data-suite-motion-root] .vsky-topbar :is(.mf-top-btn,.vc-tb-btn):is(:hover,:focus-visible) {color:var(--suite-chrome-ink);background:var(--suite-hover);border-color:var(--suite-focus)}
+.form-motion-root .form-workspace {min-width:0}
+.form-motion-root .form-workspace.DesignerGrid{gap:0;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);background:#fffdfd;border:1px solid #ded2de;border-radius:14px}
+.form-motion-root .DesignerGrid > div{min-width:0;max-width:100%}
+.form-motion-root .DesignerGrid > div > .card{min-width:0;border:0;border-radius:0;box-shadow:none;margin:0;background:#fffdfd}
+.form-motion-root .DesignerGrid > div:first-child > .card:first-child{border-start-start-radius:14px}
+.form-motion-root .DesignerGrid > div:first-child > .card:last-child{border-end-start-radius:14px}
+.form-motion-root .DesignerGrid > div:first-child > .card + .card{border-block-start:1px solid #ded2de}
+.form-motion-root .DesignerGrid > div + div{border-inline-start:1px solid #ded2de;background:#fcf7fa;border-start-end-radius:14px;border-end-end-radius:14px}
+.form-motion-root .DesignerGrid > div + div > .card{background:transparent;top:calc(var(--suite-chrome-height,60px) + 12px)!important}
+.form-motion-root .form-review > .card:first-child{border-inline-start:4px solid #903d8b;background:#fffdfd}
+.form-motion-root .form-review .kpi-grid{gap:0;border:1px solid #ded2de;border-radius:12px;overflow:hidden;background:#fffdfd}
+.form-motion-root .form-review .kpi-grid>.kpi{min-width:0;border:0;border-radius:0;box-shadow:none;border-inline-end:1px solid #ede2eb;background:transparent}
+.form-motion-root .form-review .kpi-grid>.kpi:last-child{border-inline-end:0}
+.form-motion-root .form-workspace .mf-tabs{border-bottom-color:#ceb9cb}
+.form-motion-root :is(.mf-top-btn,.mf-subbar .btn,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn):focus-visible,
+.mf-public-customer :is(button,.btn):focus-visible{outline:2px solid var(--suite-focus-light);outline-offset:3px}
+.form-motion-root :is(.mf-top-btn,.mf-subbar .btn,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn):not(:disabled):active,
+.mf-public-customer :is(button,.btn):not(:disabled):active{box-shadow:inset 0 0 0 2px var(--suite-press)}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference) {
+ .form-motion-root[data-form-motion="on"] :is(.mf-top-btn,.mf-subbar .btn,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn):not(:disabled):hover,
+ .mf-public-customer[data-form-motion="on"] :is(button,.btn):not(:disabled):hover {background-image:radial-gradient(ellipse 105px 54px at var(--suite-x,50%) var(--suite-y,50%),var(--suite-action-sheen),transparent)}
+}
+.form-motion-root .pf-wait{padding:8px 12px;min-height:0;background:transparent;justify-items:start}
+.form-motion-root .pf-wait .suite-wait__mark{width:30px}
+.form-motion-root .pf-wait .suite-wait__copy p{margin:0;font-size:12px;color:currentColor}
+.form-motion-root .pf-head .pf-wait{color:#f9edf7;--suite-wait-track:#a58b9f;--suite-wait-accent:#f3d29c}
+.form-inline-busy{min-height:24px;display:inline-flex;gap:6px;align-items:center;font-size:12px;color:var(--suite-muted);font-weight:650;visibility:hidden}
+.form-inline-busy[data-active="true"]{visibility:visible}
+.form-inline-busy svg{width:18px;height:18px;flex:none;fill:none;stroke-width:2;stroke-linecap:round}
+.form-busy-track{stroke:var(--suite-wait-track)}.form-busy-arc{stroke:var(--suite-wait-accent);transform-origin:12px 12px}
+.form-inline-busy[data-active="true"][data-suite-animate="on"] .form-busy-arc{animation:suite-indeterminate 1.6s linear infinite}
+.form-workspace .form-action-slot{min-width:0;max-width:100%;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.form-workspace .form-designer-step{min-width:0;max-width:100%}
+.form-workspace .form-action-slot .btn{white-space:normal}
+.form-motion-root[data-form-motion="off"] :is(.pf-skel,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn,.mf-top-btn),
+.mf-public-customer[data-form-motion="off"] :is(button,.btn,.mf-public-loading)::before{animation:none!important;transition:none!important}
+@media(max-width:1100px){.form-motion-root .form-workspace.DesignerGrid{grid-template-columns:minmax(0,1fr)}.form-motion-root .DesignerGrid>div+div{border-inline-start:0;border-block-start:1px solid #ded2de;border-start-end-radius:0;border-end-start-radius:14px}.form-motion-root .DesignerGrid>div:first-child>.card:last-child{border-end-start-radius:0}.form-motion-root .DesignerGrid>div:first-child>.card:first-child{border-start-end-radius:14px}}
+@media(max-width:900px),(pointer:coarse){
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar :is(.mf-top-btn,.vsky-dd-item){min-height:44px;min-width:44px;touch-action:manipulation}
+ .form-motion-root :is(.mf-subbar .btn,.pf-failed button,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn){min-height:44px;min-width:44px;touch-action:manipulation}
+ .form-motion-root .mf-subbar select{min-height:44px;min-width:0;max-width:100%}
+ html:has(.form-motion-root) body > .vefx-popover-backdrop :is(.vefx-trigger-btn,.vefx-close-btn,.vefx-preset-item){min-height:44px!important;min-width:44px}
+}
+@media(max-width:1024px){html body .form-motion-root[data-suite-motion-root] .vsky-topbar .mf-top-btn-public{display:inline-flex!important;min-width:44px;min-height:44px}.form-motion-root .mf-top-btn-public .mf-btn-text{display:none}}
+@media(max-width:640px){
+ html body .form-motion-root[data-suite-motion-root] > .vsky-topbar{position:sticky;grid-template-columns:minmax(0,1fr);gap:3px}
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar-left{width:100%;box-sizing:border-box;padding-inline-end:100px;min-height:44px}
+ html body .form-motion-root[data-suite-motion-root] .vsky-brand-cluster{flex:1 1 auto;min-width:0;width:100%}
+ html body .form-motion-root[data-suite-motion-root] .vsky-brand{min-width:0;overflow:hidden}
+ html body .form-motion-root[data-suite-motion-root] .vsky-brand-sub{display:none}
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar-right{position:static;gap:3px 5px;min-height:44px}
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar-right :is(.mf-top-user,.mf-top-logout){position:absolute;top:4px;width:44px;height:44px;min-width:44px;min-height:44px;padding:0;display:inline-flex!important;justify-content:center;align-items:center}
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar-right .mf-top-user{right:calc(max(10px,env(safe-area-inset-right)) + 48px)}
+ html body .form-motion-root[data-suite-motion-root] .vsky-topbar-right .mf-top-logout{right:max(10px,env(safe-area-inset-right))}
+ .form-motion-root .mf-top-user-label,.form-motion-root .mf-btn-text{display:none}
+ .form-motion-root .form-review .kpi-grid>.kpi{border-inline-end:0;border-block-end:1px solid #ede2eb}
+ .form-motion-root .form-workspace .form-action-slot{width:100%}
+ .form-motion-root .form-workspace .form-designer-step>div:first-child{flex-wrap:wrap;gap:8px}
+ .form-motion-root .form-review .form-review-note{grid-template-columns:minmax(0,1fr)!important}
+}
+@media(prefers-reduced-motion:reduce){.form-inline-busy .form-busy-arc,.form-motion-root :is(.pf-skel,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn),.mf-public-customer :is(button,.btn){animation:none!important;transition:none!important}}
+@media print{.form-inline-busy,.form-motion-root .mf-subbar{display:none!important}}
