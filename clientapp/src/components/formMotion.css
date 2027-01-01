@@ -75,3 +75,10 @@ html body .form-motion-root[data-suite-motion-root] .vsky-topbar :is(.mf-top-btn
 }
 @media(prefers-reduced-motion:reduce){.form-inline-busy .form-busy-arc,.form-motion-root :is(.pf-skel,.pf-link,.pf li button,.vs-keys button,.form-workspace .btn),.mf-public-customer :is(button,.btn){animation:none!important;transition:none!important}}
 @media print{.form-inline-busy,.form-motion-root .mf-subbar{display:none!important}}
+
+/* Full session stage uses its own existing boot colors, not the inline paper tokens. */
+.form-pending.suite-wait--full {
+  --suite-muted:var(--suite-boot-muted);
+  --suite-wait-track:var(--suite-boot-rim);
+  --suite-wait-accent:var(--suite-boot-accent);
+}
